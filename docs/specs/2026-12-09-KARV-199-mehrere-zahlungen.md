@@ -871,3 +871,5 @@ nicht mehr für mehrere Sitze auf einmal setzen.
 Nicht belegt: Reihenfolge, in der Nextcloud Dateien ausliefert; Verhalten von v1.1.2 beim Empfang von Buchungen mit
 `requires` und eines Kopfs mit zwei Merkmalen (nur am Code überlegt); ob die App `saveEvent` im Betrieb auch ohne
 Änderung aufruft.
+
+**Freigabe:** vom Maintainer am 09.12.2026 im Gespräch, samt den oben genannten Entscheidungen des Autors.
