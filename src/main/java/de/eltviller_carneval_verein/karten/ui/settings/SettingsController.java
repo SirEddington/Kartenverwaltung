@@ -2,8 +2,10 @@ package de.eltviller_carneval_verein.karten.ui.settings;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 
 import de.eltviller_carneval_verein.karten.MainApp;
+import de.eltviller_carneval_verein.karten.feedback.FeedbackLinks;
 import de.eltviller_carneval_verein.karten.settings.AppSettings;
 import de.eltviller_carneval_verein.karten.settings.SettingsStore;
 import de.eltviller_carneval_verein.karten.tracking.ChangeTracker;
@@ -11,6 +13,7 @@ import de.eltviller_carneval_verein.karten.ui.DirtyIndicator;
 import de.eltviller_carneval_verein.karten.ui.SaveShortcut;
 import de.eltviller_carneval_verein.karten.ui.SettingsSaver;
 import de.eltviller_carneval_verein.karten.ui.StatusMessage;
+import de.eltviller_carneval_verein.karten.ui.shared.FeedbackDialog;
 import de.eltviller_carneval_verein.karten.ui.shared.SharedFolderConnection;
 import de.eltviller_carneval_verein.karten.update.AppVersion;
 import de.eltviller_carneval_verein.karten.validation.Severity;
@@ -77,7 +80,10 @@ public class SettingsController {
 				() -> MainApp.updates().ifPresent(u -> u.flow().updateViaBrowser()),
 				new PatchNoteActions(v -> MainApp.updates().flatMap(u -> u.flow().releasePage(v)),
 						(page, onError) -> MainApp.updates().ifPresent(u -> u.flow().openReleasePage(page, onError)),
-						MainApp::showPatchNotes, text -> StatusMessage.getInstance().show(Severity.ERROR, text))));
+						MainApp::showPatchNotes, text -> StatusMessage.getInstance().show(Severity.ERROR, text)),
+				FeedbackLinks.system().anyConfigured()
+						? Optional.of(() -> FeedbackDialog.open(MainApp.primaryStage(), Optional.empty()))
+						: Optional.empty()));
 		return sections;
 	}
 

@@ -232,6 +232,14 @@ and `patchNotesSeen`. `SettingsStore` reads and writes `<AppData>/settings.json`
 installation from an update. `DisplaySettings` stores the summary placement as text and ignores unknown fields, so a
 value from a newer version never makes the file unreadable.
 
+### `feedback` – reporting suggestions and errors (KARV-139)
+
+The package uses neither JavaFX nor `ui` nor `store`. The addresses of two forms in a Jira Service Management portal
+come as templates in the system properties `karten.meldung.vorschlag` and `karten.meldung.fehler`; `FeedbackLinks`
+checks them once per run and fills in the encoded facts of `MachineFacts`. `ui.shared.FeedbackDialog` opens a form
+with `DesktopOps.browse`, copies the facts and opens the log folder (`LogFolder`). Entry points are
+*Einstellungen → Info und Updates* and the SYS-001 dialog (`GlobalErrorHandler`). The app sends nothing itself.
+
 ### `update` – version, updates and patch notes
 
 The package uses neither JavaFX nor `ui` nor `store`.
@@ -270,7 +278,7 @@ The package uses neither JavaFX nor `ui` nor `store`.
 Grouped by area: `menu` (main and management menu), `sales` (ticket table, hall overview, customer display),
 `accounting` (cash reconciliation, statistics, CSV/PDF export), `event`, `hall` (hall plan and seating plan editor),
 `settings`, `backup` (restore dialog), `shared` (shared-folder connection, sync indicator and info window, operator
-dialog, locked units, update flow, patch notes), `input` (parsing text fields and converters with inline error
+dialog, locked units, update flow, patch notes, the dialog for reporting suggestions and errors), `input` (parsing text fields and converters with inline error
 feedback). Cross-cutting helpers sit directly in `ui`: `EventSaver`/`HallSaver`/`SettingsSaver`, `LiveUpdates` (routes
 foreign changes to the repositories and keeps the change tracker consistent), `BookingAutoSave` (immediate booking
 saves), `LiveValidator`, `DisplayPreferences`.

@@ -260,8 +260,7 @@ drängen:
 - **Innere Ordnung:** große Controller aufteilen, Logik ohne Oberfläche testbar machen.
 - **Fehler:** gehen in das nächste Release oder in ein Zwischenrelease der dritten Stelle. Offen ist die
   Offline-Erkennung unter Linux (siehe oben).
-- **Ideen ohne Entscheidung:** Prüfungen nach Kontext ordnen (Hallenprüfungen nur in der Hallenverwaltung) und ein
-  Formular, über das Nutzer Vorschläge und Fehler melden. Das Formular wäre spätestens zum Testlauf nützlich.
+- **Ideen ohne Entscheidung:** Prüfungen nach Kontext ordnen (Hallenprüfungen nur in der Hallenverwaltung).
 
 ## Leitplanken ab sofort
 

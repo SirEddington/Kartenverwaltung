@@ -8,6 +8,7 @@ import java.util.Optional;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
 
+import de.eltviller_carneval_verein.karten.ui.shared.FeedbackTexts;
 import de.eltviller_carneval_verein.karten.ui.shared.UpdateTexts;
 import de.eltviller_carneval_verein.karten.update.AppVersion;
 import de.eltviller_carneval_verein.karten.update.FolderOffer;
@@ -55,21 +56,22 @@ public final class InfoSection {
 	 * @param updateFromFolder „Jetzt aktualisieren“ aus dem gemeinsamen Ordner
 	 * @param updateViaBrowser „Update im Browser laden“
 	 * @param patchNotes       „Patchnotes anzeigen“ und der Link „Was ist neu in Version …?“ (KARV-125)
+	 * @param feedback         öffnet den Dialog „Vorschlag oder Fehler melden“; leer, wenn kein Formular eingestellt ist,
+	 *                         dann fehlt die Zeile „Rückmeldung“ (KARV-139)
 	 */
 	public static SettingsSection build(Optional<AppVersion> version, Optional<Installation> inst,
 			ReadOnlyObjectProperty<UpdateState> state, ReadOnlyObjectProperty<FolderState> folder,
 			Supplier<String> ownMachineId, Runnable checkNow, Consumer<UpdateState.Available> update,
-			Consumer<FolderOffer> updateFromFolder, Runnable updateViaBrowser, PatchNoteActions patchNotes) {
+			Consumer<FolderOffer> updateFromFolder, Runnable updateViaBrowser, PatchNoteActions patchNotes,
+			Optional<Runnable> feedback) {
 		List<SettingRow> rows = new ArrayList<>();
 		Label versionLabel = new Label(version.map(AppVersion::display).orElse(UpdateTexts.DEVELOPMENT_VERSION));
 		versionLabel.setId("update-version");
 		rows.add(new SettingRow(UpdateTexts.ROW_VERSION, null, versionLabel));
-		Button showPatchNotes = new Button(UpdateTexts.PATCH_NOTES_BUTTON);
-		showPatchNotes.setId("patch-notes-show");
-		showPatchNotes.getStyleClass().add("button-default");
-		showPatchNotes.setMinWidth(Region.USE_PREF_SIZE);
-		showPatchNotes.setOnAction(e -> patchNotes.showPatchNotes().run());
-		rows.add(new SettingRow(UpdateTexts.PATCH_NOTES_ROW, null, showPatchNotes));
+		rows.add(new SettingRow(UpdateTexts.PATCH_NOTES_ROW, null,
+				button(UpdateTexts.PATCH_NOTES_BUTTON, "patch-notes-show", patchNotes.showPatchNotes())));
+		feedback.ifPresent(open -> rows.add(new SettingRow(FeedbackTexts.ROW, null,
+				button(FeedbackTexts.OPEN, "feedback-open", open))));
 		rows.add(new SettingRow(UpdateTexts.ROW_UPDATES, null, new UpdatesRow(version, inst, state, folder, ownMachineId,
 				checkNow, update, updateFromFolder, updateViaBrowser, patchNotes).node));
 		if (inst.map(i -> i.plattform() == Plattform.WINDOWS_PAKET).orElse(false)) {
@@ -79,6 +81,16 @@ public final class InfoSection {
 			rows.add(new SettingRow(UpdateTexts.ROW_UPDATE_FILE, UpdateTexts.UPDATE_FILE_HINT, file));
 		}
 		return new SettingsSection(UpdateTexts.SECTION_TITLE, rows);
+	}
+
+	/** Ein Knopf einer eigenen Zeile, in voller Breite seines Texts. */
+	private static Button button(String text, String id, Runnable action) {
+		Button button = new Button(text);
+		button.setId(id);
+		button.getStyleClass().add("button-default");
+		button.setMinWidth(Region.USE_PREF_SIZE);
+		button.setOnAction(e -> action.run());
+		return button;
 	}
 
 	/** Die Zeile „Updates“: Stand, Hinweis zur Plattform, Knöpfe und der gemeinsame Ordner. */
