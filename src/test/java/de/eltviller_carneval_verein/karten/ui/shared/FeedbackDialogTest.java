@@ -37,6 +37,7 @@ import javafx.scene.control.TextField;
 class FeedbackDialogTest {
 
 	private static final String PORTAL = "https://beispiel.atlassian.net/servicedesk/customer/portal/1/create/";
+	private static final String ERROR_FORM = PORTAL + "11?d={angaben}";
 	private static final MachineFacts FACTS = new MachineFacts("1.2.0", "Windows 11 10.0", Optional.of("Kasse 1"));
 
 	private final Map<String, String> properties = new HashMap<>();
@@ -103,7 +104,7 @@ class FeedbackDialogTest {
 		FeedbackLinks links = new FeedbackLinks(properties::get);
 		FeedbackDialog.Services services = new FeedbackDialog.Services(desktop, clipboard::add, Runnable::run, Runnable::run);
 		dialog = onFx(() -> {
-			FeedbackDialog shown = new FeedbackDialog(null, links, FACTS, error, logFolder, services);
+			FeedbackDialog shown = new FeedbackDialog(null, links, FACTS, error, () -> logFolder, services);
 			shown.show();
 			return shown;
 		});
@@ -114,8 +115,9 @@ class FeedbackDialogTest {
 	}
 
 	private void fire(String id) throws Exception {
+		Button button = (Button) node(id);
 		onFx(() -> {
-			((Button) dialog.stage().getScene().lookup("#" + id)).fire();
+			button.fire();
 			return null;
 		});
 	}
@@ -133,7 +135,7 @@ class FeedbackDialogTest {
 		assertNull(node("feedback-error"));
 		assertTrue(shown("feedback-logs"));
 		assertTrue(shown("feedback-close"));
-		assertFalse(shown("feedback-problem"));
+		assertFalse(shown("feedback-problem-box"));
 		assertEquals(FeedbackTexts.TITLE, dialog.stage().getTitle());
 	}
 
@@ -145,7 +147,7 @@ class FeedbackDialogTest {
 		fire("feedback-suggestion");
 		fire("feedback-error");
 		assertEquals(List.of("browse " + PORTAL + "10?r=Kasse%201", "browse " + PORTAL + "11?v=1.2.0"), calls);
-		assertFalse(shown("feedback-problem"));
+		assertFalse(shown("feedback-problem-box"));
 	}
 
 	@Test
@@ -154,14 +156,14 @@ class FeedbackDialogTest {
 		desktopFails = true;
 		show(Optional.empty(), logs);
 		fire("feedback-error");
-		assertTrue(shown("feedback-problem"));
+		assertTrue(shown("feedback-problem-box"));
 		assertEquals(FeedbackTexts.BROWSER_FAILED, ((Label) node("feedback-problem")).getText());
 		assertEquals(PORTAL + "11?v=1.2.0", ((TextField) node("feedback-problem-detail")).getText());
 	}
 
 	@Test
 	void copyPutsTheFactsIntoTheClipboard() throws Exception {
-		properties.put(FeedbackForm.ERROR.property(), PORTAL + "11?d={angaben}");
+		properties.put(FeedbackForm.ERROR.property(), ERROR_FORM);
 		show(Optional.of("SYS-001: kaputt"), logs);
 		String text = "Version: 1.2.0\nSystem: Windows 11 10.0\nRechner: Kasse 1\nFehler: SYS-001: kaputt";
 		assertEquals(text, ((TextArea) node("feedback-facts")).getText());
@@ -174,22 +176,22 @@ class FeedbackDialogTest {
 
 	@Test
 	void logFolderOpensOrShowsItsPath() throws Exception {
-		properties.put(FeedbackForm.ERROR.property(), PORTAL + "11?d={angaben}");
+		properties.put(FeedbackForm.ERROR.property(), ERROR_FORM);
 		show(Optional.empty(), logs);
 		fire("feedback-logs");
 		assertEquals(List.of("open " + logs), calls);
-		assertFalse(shown("feedback-problem"));
+		assertFalse(shown("feedback-problem-box"));
 
 		desktopFails = true;
 		fire("feedback-logs");
-		assertTrue(shown("feedback-problem"));
+		assertTrue(shown("feedback-problem-box"));
 		assertEquals(FeedbackTexts.FOLDER_FAILED, ((Label) node("feedback-problem")).getText());
 		assertEquals(logs.toString(), ((TextField) node("feedback-problem-detail")).getText());
 	}
 
 	@Test
 	void missingLogFolderShowsItsPathWithoutOpening() throws Exception {
-		properties.put(FeedbackForm.ERROR.property(), PORTAL + "11?d={angaben}");
+		properties.put(FeedbackForm.ERROR.property(), ERROR_FORM);
 		Path missing = logs.resolve("fehlt");
 		show(Optional.empty(), missing);
 		fire("feedback-logs");

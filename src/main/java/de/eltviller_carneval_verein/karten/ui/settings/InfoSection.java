@@ -68,20 +68,10 @@ public final class InfoSection {
 		Label versionLabel = new Label(version.map(AppVersion::display).orElse(UpdateTexts.DEVELOPMENT_VERSION));
 		versionLabel.setId("update-version");
 		rows.add(new SettingRow(UpdateTexts.ROW_VERSION, null, versionLabel));
-		Button showPatchNotes = new Button(UpdateTexts.PATCH_NOTES_BUTTON);
-		showPatchNotes.setId("patch-notes-show");
-		showPatchNotes.getStyleClass().add("button-default");
-		showPatchNotes.setMinWidth(Region.USE_PREF_SIZE);
-		showPatchNotes.setOnAction(e -> patchNotes.showPatchNotes().run());
-		rows.add(new SettingRow(UpdateTexts.PATCH_NOTES_ROW, null, showPatchNotes));
-		feedback.ifPresent(open -> {
-			Button report = new Button(FeedbackTexts.OPEN);
-			report.setId("feedback-open");
-			report.getStyleClass().add("button-default");
-			report.setMinWidth(Region.USE_PREF_SIZE);
-			report.setOnAction(e -> open.run());
-			rows.add(new SettingRow(FeedbackTexts.ROW, null, report));
-		});
+		rows.add(new SettingRow(UpdateTexts.PATCH_NOTES_ROW, null,
+				button(UpdateTexts.PATCH_NOTES_BUTTON, "patch-notes-show", patchNotes.showPatchNotes())));
+		feedback.ifPresent(open -> rows.add(new SettingRow(FeedbackTexts.ROW, null,
+				button(FeedbackTexts.OPEN, "feedback-open", open))));
 		rows.add(new SettingRow(UpdateTexts.ROW_UPDATES, null, new UpdatesRow(version, inst, state, folder, ownMachineId,
 				checkNow, update, updateFromFolder, updateViaBrowser, patchNotes).node));
 		if (inst.map(i -> i.plattform() == Plattform.WINDOWS_PAKET).orElse(false)) {
@@ -91,6 +81,16 @@ public final class InfoSection {
 			rows.add(new SettingRow(UpdateTexts.ROW_UPDATE_FILE, UpdateTexts.UPDATE_FILE_HINT, file));
 		}
 		return new SettingsSection(UpdateTexts.SECTION_TITLE, rows);
+	}
+
+	/** Ein Knopf einer eigenen Zeile, in voller Breite seines Texts. */
+	private static Button button(String text, String id, Runnable action) {
+		Button button = new Button(text);
+		button.setId(id);
+		button.getStyleClass().add("button-default");
+		button.setMinWidth(Region.USE_PREF_SIZE);
+		button.setOnAction(e -> action.run());
+		return button;
 	}
 
 	/** Die Zeile „Updates“: Stand, Hinweis zur Plattform, Knöpfe und der gemeinsame Ordner. */

@@ -11,6 +11,8 @@ import java.util.Map;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
+import de.eltviller_carneval_verein.karten.AppLogging;
+
 /** KARV-139: der Log-Ordner, wie ihn Programme außerhalb des MSIX-Pakets sehen. */
 class LogFolderTest {
 
@@ -38,7 +40,7 @@ class LogFolderTest {
 		assertEquals(local.resolve(DATA), visible());
 
 		Files.createDirectories(packaged.resolve(DATA));
-		Files.writeString(packaged.resolve(DATA).resolve("kartenverwaltung-0.log"), "x");
+		Files.writeString(packaged.resolve(DATA).resolve(AppLogging.FIRST_LOG_FILE), "x");
 		assertEquals(packaged.resolve(DATA), visible());
 	}
 
@@ -46,7 +48,7 @@ class LogFolderTest {
 	void ownDataFolderWins(@TempDir Path root) throws IOException {
 		Path own = root.resolve("eigen");
 		Files.createDirectories(own.resolve("logs"));
-		Files.writeString(own.resolve("logs").resolve("kartenverwaltung-0.log"), "x");
+		Files.writeString(own.resolve("logs").resolve(AppLogging.FIRST_LOG_FILE), "x");
 		properties.put("karten.appDataDir", own.toString());
 		environment.put("LOCALAPPDATA", root.resolve("Local").toString());
 		environment.put("PACKAGE_LOCALAPPDATA", root.resolve("Paket").toString());

@@ -29,7 +29,7 @@ public final class AppLogging {
 	/** Namensmuster der Log-Dateien für {@link FileHandler} ({@code %g} ist die Nummer der Datei). */
 	private static final String FILE_PATTERN = "kartenverwaltung-%g.log";
 	/** Name der ersten Log-Datei, der mit der Nummer 0 aus {@link #FILE_PATTERN}. */
-	public static final String FIRST_LOG_FILE = "kartenverwaltung-0.log";
+	public static final String FIRST_LOG_FILE = FILE_PATTERN.replace("%g", "0");
 
 	/** Verzeichnis, in dem die Log-Dateien liegen. */
 	public static File logDir() {

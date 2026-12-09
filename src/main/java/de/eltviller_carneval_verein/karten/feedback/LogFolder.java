@@ -1,6 +1,5 @@
 package de.eltviller_carneval_verein.karten.feedback;
 
-import java.io.File;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.function.Function;
@@ -25,14 +24,14 @@ public final class LogFolder {
 	 * @param environment Umgebungsvariablen nach Namen ({@code null}, wenn nicht gesetzt)
 	 */
 	public static Path visible(Function<String, String> properties, Function<String, String> environment) {
-		File usual = AppLogging.logDir(AppPaths.appDataDir(properties, environment));
+		Path usual = AppLogging.logDir(AppPaths.appDataDir(properties, environment)).toPath();
 		String packaged = environment.apply("PACKAGE_LOCALAPPDATA");
 		if (packaged == null || packaged.isBlank()) {
-			return usual.toPath();
+			return usual;
 		}
 		Function<String, String> packageEnvironment = name -> "LOCALAPPDATA".equals(name) ? packaged : environment.apply(name);
 		Path candidate = AppLogging.logDir(AppPaths.appDataDir(properties, packageEnvironment)).toPath();
-		return Files.isRegularFile(candidate.resolve(AppLogging.FIRST_LOG_FILE)) ? candidate : usual.toPath();
+		return Files.isRegularFile(candidate.resolve(AppLogging.FIRST_LOG_FILE)) ? candidate : usual;
 	}
 
 	/** Der Ordner für dieses Programm. */

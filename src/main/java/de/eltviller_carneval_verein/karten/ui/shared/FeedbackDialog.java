@@ -1,11 +1,12 @@
 package de.eltviller_carneval_verein.karten.ui.shared;
 
 import java.io.IOException;
-import java.net.URI;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Optional;
 import java.util.concurrent.Executor;
+import java.util.function.Consumer;
+import java.util.function.Supplier;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 
@@ -19,7 +20,6 @@ import de.eltviller_carneval_verein.karten.update.DesktopOps;
 import javafx.application.Platform;
 import javafx.geometry.Insets;
 import javafx.geometry.Pos;
-import javafx.scene.Node;
 import javafx.scene.Scene;
 import javafx.scene.control.Button;
 import javafx.scene.control.Label;
@@ -48,40 +48,40 @@ public final class FeedbackDialog {
 	private static final String STYLESHEET = "/de/eltviller_carneval_verein/karten/ui/style.css";
 	private static final String ICON = "/de/eltviller_carneval_verein/karten/ui/images/harlekin_logo.png";
 
-	/** Legt Text in die Zwischenablage; im Programm die von JavaFX, in Tests eine Attrappe. */
-	public interface TextClipboard {
-		void put(String text);
-	}
-
 	/**
 	 * Was der Dialog nach außen braucht.
 	 *
 	 * @param desktop   öffnet Browser und Ordner; nie auf dem FX-Thread aufgerufen
-	 * @param clipboard die Zwischenablage
+	 * @param clipboard legt Text in die Zwischenablage; im Programm die von JavaFX, in Tests eine Attrappe
 	 * @param worker    führt eine Aufgabe auf einem Hintergrund-Thread aus
 	 * @param ui        führt eine Aufgabe auf dem FX-Thread aus
 	 */
-	public record Services(DesktopOps desktop, TextClipboard clipboard, Executor worker, Executor ui) {
+	public record Services(DesktopOps desktop, Consumer<String> clipboard, Executor worker, Executor ui) {
+	}
+
+	/** Ein Aufruf an den Desktop, der scheitern kann. */
+	private interface DesktopCall {
+		void run() throws IOException;
 	}
 
 	private final FeedbackLinks links;
 	private final MachineFacts facts;
-	private final Path logFolder;
+	private final Supplier<Path> logFolder;
 	private final Services services;
 	private final Stage stage = new Stage();
-	private final Label copied = new Label();
 	private final Label problem = new Label();
 	private final TextField problemDetail = new TextField();
+	private final VBox problemBox = new VBox(4, problem, problemDetail);
 
 	/**
 	 * @param owner     das Elternfenster; {@code null} ohne
 	 * @param links     die Formulare
 	 * @param facts     die Angaben zu diesem Rechner
 	 * @param error     der Text eines unerwarteten Fehlers (SYS-001), wenn der Dialog von dort kommt
-	 * @param logFolder der Log-Ordner, wie ihn der Explorer sieht
+	 * @param logFolder der Log-Ordner, wie ihn der Explorer sieht; erst beim Klick und auf dem Hintergrund-Thread gefragt
 	 * @param services  Desktop, Zwischenablage und Threads
 	 */
-	FeedbackDialog(Window owner, FeedbackLinks links, MachineFacts facts, Optional<String> error, Path logFolder,
+	FeedbackDialog(Window owner, FeedbackLinks links, MachineFacts facts, Optional<String> error, Supplier<Path> logFolder,
 			Services services) {
 		this.links = links;
 		this.facts = facts;
@@ -111,29 +111,32 @@ public final class FeedbackDialog {
 		factsField.setWrapText(true);
 		factsField.setPrefRowCount((int) text.lines().count());
 		HBox.setHgrow(factsField, Priority.ALWAYS);
+		Label copied = new Label();
+		copied.setId("feedback-copied");
 		Button copy = new Button(FeedbackTexts.COPY);
 		copy.setId("feedback-copy");
 		copy.setMinWidth(Region.USE_PREF_SIZE);
 		copy.setOnAction(event -> {
-			services.clipboard().put(text);
+			services.clipboard().accept(text);
 			copied.setText(FeedbackTexts.COPIED);
 		});
 		HBox factsRow = new HBox(8, factsField, copy);
 		factsRow.setAlignment(Pos.TOP_LEFT);
-		copied.setId("feedback-copied");
 
+		problemBox.setId("feedback-problem-box");
 		problem.setId("feedback-problem");
 		problem.setWrapText(true);
 		problemDetail.setId("feedback-problem-detail");
 		problemDetail.setEditable(false);
-		showProblem(null, null);
+		hideProblem();
 
 		HBox buttons = new HBox(10);
 		buttons.setAlignment(Pos.CENTER_RIGHT);
 		for (FeedbackForm form : FeedbackForm.values()) {
 			if (links.isConfigured(form)) {
-				Button report = new Button(form == FeedbackForm.SUGGESTION ? FeedbackTexts.SUGGESTION : FeedbackTexts.ERROR);
-				report.setId(form == FeedbackForm.SUGGESTION ? "feedback-suggestion" : "feedback-error");
+				boolean suggestion = form == FeedbackForm.SUGGESTION;
+				Button report = new Button(suggestion ? FeedbackTexts.SUGGESTION : FeedbackTexts.ERROR);
+				report.setId(suggestion ? "feedback-suggestion" : "feedback-error");
 				report.setOnAction(event -> openForm(form));
 				buttons.getChildren().add(report);
 			}
@@ -147,7 +150,7 @@ public final class FeedbackDialog {
 		close.setOnAction(event -> stage.close());
 		buttons.getChildren().addAll(logs, close);
 
-		VBox root = new VBox(8, hint, factsTitle, factsRow, copied, problem, problemDetail, buttons);
+		VBox root = new VBox(8, hint, factsTitle, factsRow, copied, problemBox, buttons);
 		root.setPadding(new Insets(14));
 		root.setPrefWidth(560);
 		Scene scene = new Scene(root);
@@ -160,23 +163,20 @@ public final class FeedbackDialog {
 	}
 
 	/**
-	 * Öffnet den Dialog im Programm, wenn mindestens ein Formular eingestellt ist.
+	 * Öffnet den Dialog im Programm. Nur aufrufen, wenn {@link FeedbackLinks#system()} mindestens ein Formular eingestellt
+	 * hat; das entscheiden die Einstiege („Info und Updates“, Fehlerdialog SYS-001).
 	 *
 	 * @param owner das Elternfenster; {@code null} ohne
 	 * @param error der Text eines unerwarteten Fehlers (SYS-001), wenn der Dialog von dort kommt
 	 */
 	public static void open(Window owner, Optional<String> error) {
-		FeedbackLinks links = FeedbackLinks.system();
-		if (!links.anyConfigured()) {
-			return;
-		}
 		MachineFacts facts = MachineFacts.read(System::getProperty, UpdateTexts.DEVELOPMENT_VERSION, FeedbackDialog::machineName);
 		Services services = new Services(new AwtDesktopOps(), FeedbackDialog::toSystemClipboard, task -> {
 			Thread thread = new Thread(task, "feedback-desktop");
 			thread.setDaemon(true);
 			thread.start();
 		}, Platform::runLater);
-		new FeedbackDialog(owner, links, facts, error, LogFolder.visible(), services).show();
+		new FeedbackDialog(owner, FeedbackLinks.system(), facts, error, LogFolder::visible, services).show();
 	}
 
 	/** Zeigt den Dialog, ohne zu warten. */
@@ -191,49 +191,51 @@ public final class FeedbackDialog {
 	}
 
 	private void openForm(FeedbackForm form) {
-		Optional<URI> address = links.address(form, facts);
-		if (address.isEmpty()) {
-			return;
-		}
-		URI uri = address.get();
-		showProblem(null, null);
-		services.worker().execute(() -> {
-			try {
-				services.desktop().browse(uri);
-			} catch (Throwable e) {
-				LOG.log(Level.WARNING, "Formular zum Melden ließ sich nicht öffnen: " + form.property(), e);
-				services.ui().execute(() -> showProblem(FeedbackTexts.BROWSER_FAILED, uri.toString()));
-			}
-		});
+		links.address(form, facts).ifPresent(uri -> inBackground(() -> attempt(() -> services.desktop().browse(uri),
+				"Formular zum Melden ließ sich nicht öffnen: " + form.property(), FeedbackTexts.BROWSER_FAILED,
+				uri.toString())));
 	}
 
 	private void openLogFolder() {
-		showProblem(null, null);
-		services.worker().execute(() -> {
-			try {
-				if (!Files.isDirectory(logFolder)) {
-					throw new IOException("Ordner fehlt: " + logFolder);
+		inBackground(() -> {
+			Path folder = logFolder.get();
+			attempt(() -> {
+				if (!Files.isDirectory(folder)) {
+					throw new IOException("Ordner fehlt: " + folder);
 				}
-				services.desktop().open(logFolder);
-			} catch (Throwable e) {
-				LOG.log(Level.WARNING, "Log-Ordner ließ sich nicht öffnen: " + logFolder, e);
-				services.ui().execute(() -> showProblem(FeedbackTexts.FOLDER_FAILED, logFolder.toString()));
-			}
+				services.desktop().open(folder);
+			}, "Log-Ordner ließ sich nicht öffnen: " + folder, FeedbackTexts.FOLDER_FAILED, folder.toString());
 		});
 	}
 
-	/** Zeigt einen Fehler mit Adresse bzw. Pfad zum Kopieren; {@code null} blendet beides aus. */
+	/** Blendet einen alten Fehler aus und führt {@code task} auf dem Hintergrund-Thread aus. */
+	private void inBackground(Runnable task) {
+		hideProblem();
+		services.worker().execute(task);
+	}
+
+	/** Führt {@code call} aus; scheitert er, kommen Grund ins Log und {@code text} mit {@code detail} in den Dialog. */
+	private void attempt(DesktopCall call, String logText, String text, String detail) {
+		try {
+			call.run();
+		} catch (Throwable e) {
+			LOG.log(Level.WARNING, logText, e);
+			services.ui().execute(() -> showProblem(text, detail));
+		}
+	}
+
+	/** Zeigt einen Fehler mit Adresse bzw. Pfad zum Kopieren. */
 	private void showProblem(String text, String detail) {
-		boolean shown = text != null;
-		problem.setText(shown ? text : "");
-		problemDetail.setText(shown ? detail : "");
-		for (Node node : new Node[] { problem, problemDetail }) {
-			node.setVisible(shown);
-			node.setManaged(shown);
-		}
-		if (shown) {
-			stage.sizeToScene();
-		}
+		problem.setText(text);
+		problemDetail.setText(detail);
+		problemBox.setVisible(true);
+		problemBox.setManaged(true);
+		stage.sizeToScene();
+	}
+
+	private void hideProblem() {
+		problemBox.setVisible(false);
+		problemBox.setManaged(false);
 	}
 
 	private static Optional<String> machineName() {

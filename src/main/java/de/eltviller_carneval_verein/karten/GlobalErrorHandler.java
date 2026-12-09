@@ -55,8 +55,9 @@ public final class GlobalErrorHandler {
 			return;
 		}
 		boolean report = false;
+		String description = describe(error);
 		try {
-			String text = describe(error) + "\n\nDetails stehen in der Log-Datei:\n" + AppLogging.logDir();
+			String text = description + "\n\nDetails stehen in der Log-Datei:\n" + AppLogging.logDir();
 			if (offersReport(FeedbackLinks.system())) {
 				report = showWithReport(text);
 			} else {
@@ -66,20 +67,16 @@ public final class GlobalErrorHandler {
 			DIALOG_OPEN.set(false);
 		}
 		if (report) {
-			FeedbackDialog.open(MainApp.primaryStage(), Optional.of(describe(error)));
+			FeedbackDialog.open(MainApp.primaryStage(), Optional.of(description));
 		}
 	}
 
 	/**
-	 * Ob der Fehlerdialog „Fehler melden…“ anbietet (KARV-139): nur mit eingestelltem Fehler-Formular. Wirft nie, denn eine
-	 * Ausnahme hier käme wieder bei diesem Handler an.
+	 * Ob der Fehlerdialog „Fehler melden…“ anbietet (KARV-139): nur mit eingestelltem Fehler-Formular. Das wirft nie
+	 * ({@link FeedbackLinks} fängt jeden Fehler beim Lesen ab); eine Ausnahme hier käme wieder bei diesem Handler an.
 	 */
 	static boolean offersReport(FeedbackLinks links) {
-		try {
-			return links.isConfigured(FeedbackForm.ERROR);
-		} catch (RuntimeException e) {
-			return false;
-		}
+		return links.isConfigured(FeedbackForm.ERROR);
 	}
 
 	/**

@@ -5,6 +5,8 @@ import java.util.List;
 import java.util.Optional;
 import java.util.function.Function;
 import java.util.function.Supplier;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 import de.eltviller_carneval_verein.karten.update.AppVersion;
 
@@ -58,15 +60,7 @@ public record MachineFacts(String version, String system, Optional<String> machi
 	}
 
 	private static String joined(String name, String version) {
-		StringBuilder text = new StringBuilder();
-		for (String part : new String[] { name, version }) {
-			if (part != null && !part.isBlank()) {
-				if (!text.isEmpty()) {
-					text.append(' ');
-				}
-				text.append(part.strip());
-			}
-		}
-		return text.toString();
+		return Stream.of(name, version).filter(part -> part != null && !part.isBlank()).map(String::strip)
+				.collect(Collectors.joining(" "));
 	}
 }

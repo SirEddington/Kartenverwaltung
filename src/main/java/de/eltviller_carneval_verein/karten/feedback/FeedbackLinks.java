@@ -18,7 +18,8 @@ import java.util.logging.Logger;
  * {@code {rechner}} und {@code {angaben}} durch die kodierten {@link MachineFacts}; die Vorlage selbst ist schon fertig
  * kodiert.
  * <p>
- * Ob eine Vorlage gilt, entscheidet diese Klasse einmal je Instanz beim ersten Gebrauch: gesetzt und nicht leer,
+ * Ob eine Vorlage gilt, entscheidet diese Klasse einmal beim Anlegen ({@link #system()} legt die Instanz des Programms
+ * beim ersten Gebrauch an): gesetzt und nicht leer,
  * Platzhalter nur im Query-Teil, und mit {@code x} für jeden Platzhalter eine {@code https}-Adresse mit Host. Fehlt die
  * Eigenschaft, bleibt das still; ist sie ungültig, steht einmal eine Warnung mit Eigenschaft und Grund im Log, nicht mit
  * dem Wert. Keine Methode wirft: Jede Ausnahme gilt als „nicht eingestellt“ (der Fehlerdialog SYS-001 fragt hier).
@@ -36,13 +37,18 @@ public final class FeedbackLinks {
 	/** Die eine Instanz des Programms, über die Systemeigenschaften; damit warnt jede Vorlage nur einmal je Lauf. */
 	private static FeedbackLinks system;
 
-	private final Function<String, String> properties;
-	/** Die gültigen Vorlagen; ein Formular ohne Eintrag ist nicht eingestellt. {@code null} bis zum ersten Gebrauch. */
-	private Map<FeedbackForm, String> valid;
+	/** Die gültigen Vorlagen; ein Formular ohne Eintrag ist nicht eingestellt. */
+	private final Map<FeedbackForm, String> valid = new EnumMap<>(FeedbackForm.class);
 
-	/** @param properties Systemeigenschaften nach Namen ({@code null}, wenn nicht gesetzt) */
+	/**
+	 * Liest und prüft beide Vorlagen.
+	 *
+	 * @param properties Systemeigenschaften nach Namen ({@code null}, wenn nicht gesetzt)
+	 */
 	public FeedbackLinks(Function<String, String> properties) {
-		this.properties = properties;
+		for (FeedbackForm form : FeedbackForm.values()) {
+			read(properties, form).ifPresent(template -> valid.put(form, template));
+		}
 	}
 
 	/** Die Adressen dieses Programms, aus den Systemeigenschaften. */
@@ -55,17 +61,17 @@ public final class FeedbackLinks {
 
 	/** Ob die Vorlage von {@code form} gilt. */
 	public boolean isConfigured(FeedbackForm form) {
-		return templates().containsKey(form);
+		return valid.containsKey(form);
 	}
 
 	/** Ob mindestens eins der beiden Formulare eingestellt ist. */
 	public boolean anyConfigured() {
-		return !templates().isEmpty();
+		return !valid.isEmpty();
 	}
 
 	/** Die fertige Adresse von {@code form} mit den eingesetzten Angaben; leer, wenn das Formular nicht eingestellt ist. */
 	public Optional<URI> address(FeedbackForm form, MachineFacts facts) {
-		String template = templates().get(form);
+		String template = valid.get(form);
 		if (template == null) {
 			return Optional.empty();
 		}
@@ -78,18 +84,7 @@ public final class FeedbackLinks {
 		}
 	}
 
-	private synchronized Map<FeedbackForm, String> templates() {
-		if (valid == null) {
-			Map<FeedbackForm, String> found = new EnumMap<>(FeedbackForm.class);
-			for (FeedbackForm form : FeedbackForm.values()) {
-				read(form).ifPresent(template -> found.put(form, template));
-			}
-			valid = found;
-		}
-		return valid;
-	}
-
-	private Optional<String> read(FeedbackForm form) {
+	private static Optional<String> read(Function<String, String> properties, FeedbackForm form) {
 		try {
 			String value = properties.apply(form.property());
 			if (value == null || value.isBlank()) {
@@ -111,13 +106,11 @@ public final class FeedbackLinks {
 	/** Warum {@code template} nicht gilt; leer, wenn sie gilt. */
 	static Optional<String> problem(String template) {
 		int fragment = template.indexOf('#');
-		int query = template.indexOf('?');
-		if (fragment >= 0 && query > fragment) {
-			query = -1; // ein „?“ hinter dem „#“ gehört zum Fragment, nicht zur Query
-		}
+		int end = fragment < 0 ? template.length() : fragment;
+		int query = template.substring(0, end).indexOf('?'); // ein „?“ im Fragment zählt nicht
 		for (String placeholder : PLACEHOLDERS) {
 			for (int at = template.indexOf(placeholder); at >= 0; at = template.indexOf(placeholder, at + 1)) {
-				if (query < 0 || at < query || (fragment >= 0 && at > fragment)) {
+				if (query < 0 || at < query || at > end) {
 					return Optional.of("Platzhalter " + placeholder + " steht nicht im Query-Teil der Adresse");
 				}
 			}
