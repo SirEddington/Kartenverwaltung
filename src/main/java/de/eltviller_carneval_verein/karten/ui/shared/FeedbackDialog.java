@@ -10,6 +10,7 @@ import java.util.function.Supplier;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 
+import de.eltviller_carneval_verein.karten.AppLogging;
 import de.eltviller_carneval_verein.karten.feedback.FeedbackForm;
 import de.eltviller_carneval_verein.karten.feedback.FeedbackLinks;
 import de.eltviller_carneval_verein.karten.feedback.LogFolder;
@@ -198,13 +199,21 @@ public final class FeedbackDialog {
 
 	private void openLogFolder() {
 		inBackground(() -> {
-			Path folder = logFolder.get();
+			Path folder;
+			try {
+				folder = logFolder.get();
+			} catch (RuntimeException e) {
+				// etwa ein unlesbarer Pfad in PACKAGE_LOCALAPPDATA: dann der Ordner, in den das Programm selbst schreibt
+				LOG.log(Level.WARNING, "Log-Ordner außerhalb des Pakets nicht bestimmbar", e);
+				folder = AppLogging.logDir().toPath();
+			}
+			Path target = folder;
 			attempt(() -> {
-				if (!Files.isDirectory(folder)) {
-					throw new IOException("Ordner fehlt: " + folder);
+				if (!Files.isDirectory(target)) {
+					throw new IOException("Ordner fehlt: " + target);
 				}
-				services.desktop().open(folder);
-			}, "Log-Ordner ließ sich nicht öffnen: " + folder, FeedbackTexts.FOLDER_FAILED, folder.toString());
+				services.desktop().open(target);
+			}, "Log-Ordner ließ sich nicht öffnen: " + target, FeedbackTexts.FOLDER_FAILED, target.toString());
 		});
 	}
 

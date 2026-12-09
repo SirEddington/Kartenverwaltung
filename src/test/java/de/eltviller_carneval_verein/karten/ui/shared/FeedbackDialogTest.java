@@ -7,6 +7,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
 import java.net.URI;
+import java.nio.file.Files;
+import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -22,6 +24,7 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
+import de.eltviller_carneval_verein.karten.AppLogging;
 import de.eltviller_carneval_verein.karten.feedback.FeedbackForm;
 import de.eltviller_carneval_verein.karten.feedback.FeedbackLinks;
 import de.eltviller_carneval_verein.karten.feedback.MachineFacts;
@@ -187,6 +190,27 @@ class FeedbackDialogTest {
 		assertTrue(shown("feedback-problem-box"));
 		assertEquals(FeedbackTexts.FOLDER_FAILED, ((Label) node("feedback-problem")).getText());
 		assertEquals(logs.toString(), ((TextField) node("feedback-problem-detail")).getText());
+	}
+
+	@Test
+	void unresolvableLogFolderFallsBackToTheAppsOwnFolder() throws Exception {
+		properties.put(FeedbackForm.ERROR.property(), ERROR_FORM);
+		FeedbackLinks links = new FeedbackLinks(properties::get);
+		FeedbackDialog.Services services = new FeedbackDialog.Services(desktop, clipboard::add, Runnable::run, Runnable::run);
+		dialog = onFx(() -> {
+			FeedbackDialog shown = new FeedbackDialog(null, links, FACTS, Optional.empty(), () -> {
+				throw new InvalidPathException("x", "ungültig");
+			}, services);
+			shown.show();
+			return shown;
+		});
+		fire("feedback-logs");
+		Path own = AppLogging.logDir().toPath();
+		if (Files.isDirectory(own)) {
+			assertEquals(List.of("open " + own), calls);
+		} else {
+			assertEquals(own.toString(), ((TextField) node("feedback-problem-detail")).getText());
+		}
 	}
 
 	@Test

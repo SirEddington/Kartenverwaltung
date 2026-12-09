@@ -55,8 +55,10 @@ public final class GlobalErrorHandler {
 			return;
 		}
 		boolean report = false;
-		String description = describe(error);
+		String description = null;
 		try {
+			// im try, damit der finally-Block den Merker auch dann zurücksetzt, wenn schon der Text scheitert
+			description = describe(error);
 			String text = description + "\n\nDetails stehen in der Log-Datei:\n" + AppLogging.logDir();
 			if (offersReport(FeedbackLinks.system())) {
 				report = showWithReport(text);
@@ -67,7 +69,9 @@ public final class GlobalErrorHandler {
 			DIALOG_OPEN.set(false);
 		}
 		if (report) {
-			FeedbackDialog.open(MainApp.primaryStage(), Optional.of(description));
+			// ohne Elternfenster und damit anwendungsmodal wie der Fehlerdialog: Der Fehler kann in einem anderen modalen
+			// Dialog entstanden sein, der das Hauptfenster noch sperrt
+			FeedbackDialog.open(null, Optional.of(description));
 		}
 	}
 
