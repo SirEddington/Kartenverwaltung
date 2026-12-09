@@ -662,6 +662,35 @@ class BookingSyncTest {
 		assertEquals(4, presentation.getBookings().size());
 	}
 
+	/**
+	 * Die Vorschau rechnet auf Kopien; die kennen den Standardpreis der Vorstellung (KARV-199). Eine Buchung ohne
+	 * Einzelpreis mit einer Zahlung über den Standardpreis ist belegt und bezahlt und bleibt ohne Platz erhalten, wie beim
+	 * Wechsel selbst.
+	 */
+	@Test
+	void previewKeepsPaidBookingAtStandardPrice() {
+		SeatingPlan oldPlan = newPlan();
+		Presentation presentation = newPresentation(oldPlan);
+		presentation.setPrice(1500);
+		Syncs.sync(presentation, oldPlan);
+		Booking paid = snapshotBooking(presentation, "Z", 9, 9);
+		paid.setPayments(List.of(new Payment(Payment.newId(), PaymentStatus.CASH, 1500, null)));
+		assertTrue(paid.isPaid());
+		Booking copy = paid.copy();
+		assertTrue(copy.isTaken(), "die Kopie ist belegt");
+		assertTrue(copy.isPaid(), "die Kopie ist bezahlt");
+		SeatingPlan other = planWithRowA(oldPlan.getParent(), 1, 3);
+		List<Booking> bookingsBefore = List.copyOf(presentation.getBookings());
+
+		Report preview = Syncs.preview(presentation, other);
+
+		assertEquals(bookingsBefore, presentation.getBookings(), "die Kopien stehen nicht in der Vorstellung");
+		assertEquals(1, preview.unassigned());
+		assertEquals(preview, Syncs.switchPlan(presentation, other));
+		assertTrue(paid.isUnassigned());
+		assertTrue(paid.isPaid());
+	}
+
 	@Test
 	void preview_ohne_Bestuhlung_liefert_nur_Nullen() {
 		Presentation presentation = new Presentation();

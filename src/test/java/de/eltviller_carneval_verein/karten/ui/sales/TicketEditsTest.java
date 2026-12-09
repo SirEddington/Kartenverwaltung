@@ -338,6 +338,8 @@ class TicketEditsTest {
 				b -> b.setCollectionDate(LocalDate.of(2026, 1, 4)));
 		for (Consumer<Booking> change : changes) {
 			Booking copy = m1.copy();
+			// Betrag und Datum stehen an einer Zahlung (KARV-199); Karte statt Bar bleibt eine Änderung
+			copy.setPaymentStatus(PaymentStatus.CASH);
 			TicketEdits.Values original = TicketEdits.Values.of(copy);
 			change.accept(copy);
 			assertNotEquals(original, TicketEdits.Values.of(copy), "jede Änderung eines Felds des Dialogs zählt");

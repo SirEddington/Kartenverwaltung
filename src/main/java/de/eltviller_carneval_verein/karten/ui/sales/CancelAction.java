@@ -77,12 +77,14 @@ final class CancelAction {
 	static String paymentHint(List<Booking> bookings) {
 		List<Booking> withData = withData(bookings);
 		BookingTotals totals = BookingTotals.of(withData);
+		// "bezahlt" heißt hier vorläufig "hat Zahlungen" (KARV-199), auch bei Teilzahlung; keine Freikarte
+		long paid = withData.stream().filter(booking -> !booking.getPayments().isEmpty()).count();
 		long collected = withData.stream().filter(Booking::isCollected).count();
 		boolean single = withData.size() == 1;
 		List<String> parts = new ArrayList<>();
-		if (totals.paid() > 0) {
+		if (paid > 0) {
 			String amount = MoneyFormat.formatCents(totals.revenueCents());
-			parts.add(single ? "bezahlt (" + amount + ")" : totals.paid() + " bezahlt (zusammen " + amount + ")");
+			parts.add(single ? "bezahlt (" + amount + ")" : paid + " bezahlt (zusammen " + amount + ")");
 		}
 		if (collected > 0) {
 			parts.add(single ? "abgeholt" : collected + " abgeholt");
@@ -91,7 +93,7 @@ final class CancelAction {
 			return "";
 		}
 		return (single ? "Die Buchung ist " : "Davon ") + String.join(" und ", parts)
-				+ (totals.paid() > 0 ? " – an die Rückzahlung denken." : ".");
+				+ (paid > 0 ? " – an die Rückzahlung denken." : ".");
 	}
 
 	private static List<Booking> withData(List<Booking> bookings) {

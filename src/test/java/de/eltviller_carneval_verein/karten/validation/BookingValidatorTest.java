@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.time.LocalDate;
 
+import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Test;
 
 import de.eltviller_carneval_verein.karten.model.Booking;
@@ -291,6 +292,7 @@ class BookingValidatorTest {
 	}
 
 	@Test
+	@Disabled("KARV-199: Ein Bezahldatum ohne Zahlung gibt es nicht mehr, SEA-013 entfällt; Aufgabe 8 entfernt den Test")
 	void paymentDateWithoutPaymentIsAWarning() {
 		Booking booking = booking();
 		booking.setPaymentDate(LocalDate.of(2026, 10, 1));
@@ -427,13 +429,14 @@ class BookingValidatorTest {
 
 	@Test
 	void dateWithoutActionIsAlsoCheckedForTheFuture() {
+		// mit dem Abholdatum: Ein Bezahldatum ohne Zahlung gibt es nicht mehr (KARV-199)
 		Booking booking = booking();
-		booking.setPaymentDate(TODAY.plusDays(1));
+		booking.setCollectionDate(TODAY.plusDays(1));
 
 		ValidationResult result = BookingValidator.validate(booking, TODAY);
 
 		assertEquals(2, result.getIssues().size(), result.getIssues().toString());
-		assertEquals("SEA-013", result.getIssues().get(0).code());
+		assertEquals("SEA-014", result.getIssues().get(0).code());
 		assertEquals("SEA-018", result.getIssues().get(1).code());
 	}
 

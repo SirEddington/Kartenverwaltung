@@ -39,6 +39,7 @@ import de.eltviller_carneval_verein.karten.model.CashRegister;
 import de.eltviller_carneval_verein.karten.model.CashRegisters;
 import de.eltviller_carneval_verein.karten.model.Event;
 import de.eltviller_carneval_verein.karten.model.Hall;
+import de.eltviller_carneval_verein.karten.model.Payment;
 import de.eltviller_carneval_verein.karten.model.PaymentStatus;
 import de.eltviller_carneval_verein.karten.model.Presentation;
 import de.eltviller_carneval_verein.karten.repository.UnitMapper.Assembly;
@@ -501,7 +502,7 @@ class UnitMapperTest {
 		assertEquals("2027-02-05", presentation.get("date").asText());
 		assertEquals("19:30:00", presentation.get("time").asText());
 		assertTrue(presentation.get("price").isInt());
-		assertEquals("CARD", presentation.get("bookings").get(0).get("paymentStatus").asText());
+		assertEquals("CARD", presentation.get("bookings").get(0).at("/payments/0/method").asText());
 	}
 
 	@Test
@@ -2281,4 +2282,38 @@ class UnitMapperTest {
 	}
 
 	// <-- Umzüge
+
+	// Zahlungen (KARV-199) -->
+	/** Eine Buchung aus v1.1 liest sich als eine Zahlung mit der festen Kennung "v1"; ohne paidAmount ohne Betrag. */
+	@Test
+	void oldBookingReadsAsOnePayment() throws IOException {
+		UnitKey unit = UnitKey.booking("e1", "p1", "seat-a1");
+		ObjectNode payload = (ObjectNode) MAPPER.readTree(
+				"{\"id\":\"b1\",\"seatId\":\"seat-a1\",\"lastName\":\"Müller\",\"paymentStatus\":\"CASH\",\"paidAmount\":null}");
+		ObjectNode stored = payload.deepCopy();
+
+		Booking booking = UnitMapper.readUnit(Snapshots.snapshot(unit, VERSION, Status.OK, false, payload), Booking.class);
+
+		assertEquals(1, booking.getPayments().size());
+		Payment payment = booking.getPayments().get(0);
+		assertEquals(BookingPayments.V1_ID, payment.getId());
+		assertEquals(PaymentStatus.CASH, payment.getMethod());
+		assertNull(payment.getAmount());
+		assertNull(payment.getDate());
+		assertTrue(booking.getUnknown().isEmpty(), booking.getUnknown().asMap().toString());
+		assertEquals(stored, payload, "der gespeicherte Inhalt bleibt unverändert");
+	}
+
+	/** "paymentStatus":"NONE", das v1.1 an jede Buchung mit Daten schreibt, ergibt keine Zahlung und keine Daten. */
+	@Test
+	void oldBookingWithoutPaymentReadsWithoutData() throws IOException {
+		UnitKey unit = UnitKey.booking("e1", "p1", "seat-a1");
+		ObjectNode payload = (ObjectNode) MAPPER.readTree("{\"id\":\"b1\",\"seatId\":\"seat-a1\",\"paymentStatus\":\"NONE\"}");
+
+		Booking booking = UnitMapper.readUnit(Snapshots.snapshot(unit, VERSION, Status.OK, false, payload), Booking.class);
+
+		assertEquals(List.of(), booking.getPayments());
+		assertFalse(booking.hasData());
+	}
+	// <-- Zahlungen
 }

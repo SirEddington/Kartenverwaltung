@@ -14,7 +14,7 @@ import de.eltviller_carneval_verein.karten.model.PaymentStatus;
  * @param paid           Anzahl bezahlter Buchungen
  * @param reserved       Anzahl reservierter Buchungen (mit Nachnamen, auch wenn bezahlt)
  * @param total          Anzahl aller Buchungen
- * @param revenueCents   Einnahmen: Summe der gezahlten Beträge der bezahlten Buchungen
+ * @param revenueCents   Einnahmen: Summe der gezahlten Beträge aller Buchungen mit Zahlungen
  * @param expectedCents  erwartet: Summe der reservierten Buchungen
  * @param potentialCents potenziell: Summe aller Buchungen
  */
@@ -35,20 +35,27 @@ public record BookingTotals(int paid, int reserved, int total, long revenueCents
 			}
 			if (booking.isPaid()) {
 				paid++;
+			}
+			// vorläufig (KARV-199): Einnahmen aus jeder Buchung mit Zahlungen, auch wenn noch etwas offen ist
+			if (!booking.getPayments().isEmpty()) {
 				revenue += booking.getPaidCents();
 			}
 		}
 		return new BookingTotals(paid, reserved, bookings.size(), revenue, expected, potential);
 	}
 
-	/** Anzahl der Buchungen, die mit genau dieser Zahlungsart bezahlt sind. */
+	/** Anzahl der Buchungen mit Zahlungen, deren erste genau diese Zahlungsart hat (vorläufig, KARV-199). */
 	public static int paidCount(Collection<Booking> bookings, PaymentStatus status) {
-		return (int) bookings.stream().filter(booking -> booking.isPaid() && booking.getPaymentStatus() == status).count();
+		return (int) bookings.stream().filter(booking -> paidFirstWith(booking, status)).count();
 	}
 
-	/** Summe der gezahlten Beträge der Buchungen, die mit genau dieser Zahlungsart bezahlt sind. */
+	/** Summe der gezahlten Beträge der Buchungen mit Zahlungen, deren erste genau diese Zahlungsart hat (vorläufig, KARV-199). */
 	public static long paidCents(Collection<Booking> bookings, PaymentStatus status) {
-		return bookings.stream().filter(booking -> booking.isPaid() && booking.getPaymentStatus() == status).mapToLong(Booking::getPaidCents).sum();
+		return bookings.stream().filter(booking -> paidFirstWith(booking, status)).mapToLong(Booking::getPaidCents).sum();
+	}
+
+	private static boolean paidFirstWith(Booking booking, PaymentStatus status) {
+		return !booking.getPayments().isEmpty() && booking.getPaymentStatus() == status;
 	}
 
 	/** "bezahlt / reserviert / gesamt", z. B. "2 / 3 / 4". */

@@ -18,6 +18,7 @@ import java.util.function.Predicate;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
+import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
@@ -178,7 +179,7 @@ class BookingPolicyTest {
 		assertEquals("Max", payload.get("firstName").asText());
 		assertEquals(mine.payload().get("email"), payload.get("email"));
 		assertEquals("max@example.org", payload.get("email").asText());
-		assertEquals("CASH", payload.get("paymentStatus").asText());
+		assertEquals("CASH", payload.at("/payments/0/method").asText());
 		assertEquals("Parkett", payload.get("category").asText());
 		assertTrue(payload.get("unassigned").asBoolean());
 		assertTrue(payload.get("seatId").isNull());
@@ -717,7 +718,7 @@ class BookingPolicyTest {
 		world.resolve(S1, ownWinsSeat ? OTHER : OWN);
 
 		assertEquals(List.of(S2), world.carriers("m"));
-		assertEquals("CARD", world.head(S2).payload().path("paymentStatus").asText());
+		assertEquals("CARD", world.head(S2).payload().at("/payments/0/method").asText());
 		assertEquals("y", idOf(world.head(S1)));
 		assertEquals(List.of(), world.notes);
 	}
@@ -766,7 +767,7 @@ class BookingPolicyTest {
 
 		assertEquals("geändert", world.head(S1).payload().path("comment").asText());
 		assertEquals(List.of(S2), world.carriers("m"));
-		assertEquals("CARD", world.head(S2).payload().path("paymentStatus").asText());
+		assertEquals("CARD", world.head(S2).payload().at("/payments/0/method").asText());
 		assertEquals(List.of(), world.notes);
 	}
 
@@ -798,7 +799,7 @@ class BookingPolicyTest {
 		assertEquals("z", idOf(world.head(S3)), "der Verkauf auf s3 bleibt");
 		UnitKey unassigned = UnitKey.unassignedBooking(EVENT, PRESENTATION, "m");
 		assertEquals(List.of(unassigned), world.carriers("m"));
-		assertEquals("CARD", world.head(unassigned).payload().path("paymentStatus").asText());
+		assertEquals("CARD", world.head(unassigned).payload().at("/payments/0/method").asText());
 		assertEquals(List.of(), world.notesFor(OTHER), "A's Änderung weicht nicht");
 		assertEquals(1, world.notesFor(OWN).size(), world.notes.toString());
 	}
@@ -822,7 +823,7 @@ class BookingPolicyTest {
 
 		assertEquals(List.of(S1), world.carriers("n"));
 		assertEquals(List.of(S2), world.carriers("m"));
-		assertEquals("CARD", world.head(S2).payload().path("paymentStatus").asText());
+		assertEquals("CARD", world.head(S2).payload().at("/payments/0/method").asText());
 		assertEquals(List.of(), world.notes);
 	}
 
@@ -949,7 +950,7 @@ class BookingPolicyTest {
 		assertTrue(world.settled());
 		assertEquals(S2, assertLivesOnce(world, "m"));
 		assertEquals(S3, assertLivesOnce(world, "n"));
-		assertEquals("CARD", world.head(S3).payload().path("paymentStatus").asText(), "A's Änderung bleibt");
+		assertEquals("CARD", world.head(S3).payload().at("/payments/0/method").asText(), "A's Änderung bleibt");
 		assertNull(idOf(world.head(S1)), "s1 ist geräumt");
 		assertEquals(List.of(), world.notes);
 	}
@@ -1088,7 +1089,7 @@ class BookingPolicyTest {
 		case MOVE_TO_S4_THEN_S5 -> assertEquals(List.of(seat("s5")), carriers, "3: A's Umzug gilt");
 		case EDIT -> {
 			assertEquals(List.of(source.unit()), carriers, "3: m bleibt an der Quelle");
-			assertEquals("CARD", world.head(carriers.get(0)).payload().path("paymentStatus").asText(),
+			assertEquals("CARD", world.head(carriers.get(0)).payload().at("/payments/0/method").asText(),
 					"3: A's Änderung bleibt");
 		}
 		case CANCEL -> {
@@ -1518,6 +1519,7 @@ class BookingPolicyTest {
 	}
 
 	@Test
+	@Disabled("KARV-199: Die Koppelregel entfällt; Aufgabe 5 entfernt Regel und Test")
 	void paymentAgainstPriceChangeKeepsThePaymentAndNotesThePrice() {
 		Version base = version(THIRD, booking("x", "s1", price(2000)));
 		Version mine = version(OWN, booking("x", "s1", both(price(2000), paid(2000))));
@@ -1531,6 +1533,7 @@ class BookingPolicyTest {
 	}
 
 	@Test
+	@Disabled("KARV-199: Die Koppelregel entfällt; Aufgabe 5 entfernt Regel und Test")
 	void priceChangeAgainstPaymentKeepsTheirPriceAndNotesMine() {
 		Version base = version(THIRD, booking("x", "s1", price(2000)));
 		Version mine = version(OWN, booking("x", "s1", price(2500)));
@@ -1555,6 +1558,7 @@ class BookingPolicyTest {
 	}
 
 	@Test
+	@Disabled("KARV-199: Die Koppelregel entfällt; Aufgabe 5 entfernt Regel und Test")
 	void paymentAgainstPriceChangeToStandardPriceIsNoted() {
 		Version base = version(THIRD, booking("x", "s1", price(2500)));
 		Version mine = version(OWN, booking("x", "s1", both(price(2500), paid(2500))));
@@ -1613,6 +1617,9 @@ class BookingPolicyTest {
 	void unknownPaymentStatusIsUnmergedWithoutFailing() {
 		Version base = version(THIRD, booking("x", "s1", price(2000)));
 		ObjectNode voucher = booking("x", "s1", both(price(2000), paid(2000)));
+		// im alten Format ohne Liste: Neben einer Liste verwürfe die Umwandlung das Feld, dort sperrt nur die Inhaltsprüfung
+		// (KARV-199)
+		voucher.remove("payments");
 		voucher.put("paymentStatus", "VOUCHER");
 		Version mine = version(OWN, voucher);
 		Version theirs = version(OTHER, booking("x", "s1", price(2500)));
@@ -1624,6 +1631,7 @@ class BookingPolicyTest {
 	}
 
 	@Test
+	@Disabled("KARV-199: Die Koppelregel entfällt; Aufgabe 5 entfernt Regel und Test")
 	void counterpartOfThePriceNoteIsTheVersionThatSetTheirPrice() {
 		Version base = version(THIRD, booking("x", "s1", price(2000)));
 		Version mine = version(OWN, booking("x", "s1", both(price(2000), paid(2000))));
@@ -1679,7 +1687,7 @@ class BookingPolicyTest {
 		Resolution resolution = new BookingPolicy().resolve(input);
 
 		assertEquals("Fenster2", resolution.payload().get("comment").asText());
-		assertEquals("CARD", resolution.payload().get("paymentStatus").asText());
+		assertEquals("CARD", resolution.payload().at("/payments/0/method").asText());
 		assertNull(resolution.note(), "kein Feldkonflikt gegen sich selbst");
 	}
 
@@ -2245,6 +2253,6 @@ class BookingPolicyTest {
 		Resolution resolution = new BookingPolicy().resolve(world.input(s1, base, List.of(mine)));
 
 		assertEquals("F", resolution.payload().get("comment").asText(), "Fs Bearbeitung bleibt");
-		assertEquals("CARD", resolution.payload().get("paymentStatus").asText(), "die eigene Änderung auch");
+		assertEquals("CARD", resolution.payload().at("/payments/0/method").asText(), "die eigene Änderung auch");
 	}
 }

@@ -2382,7 +2382,7 @@ class ConflictScenarioTest {
 		assertEquals(Set.of(miaUnit), carriers(a, miaId), "Mia lebt genau einmal");
 		UnitSnapshot kept = a.eventState().get(miaUnit);
 		assertWithoutPlace(kept, "Mia");
-		assertEquals("CARD", kept.payload().get("paymentStatus").asText(), "A's Änderung");
+		assertEquals("CARD", kept.payload().at("/payments/0/method").asText(), "A's Änderung");
 		assertEquals("Fenster", kept.payload().get("comment").asText(), "B's Änderung beim Zuweisen");
 		// KARV-93: der Vermerk steht an der gegabelten Quelle
 		assertDoubleSale(b, miaUnit, miaUnit);
@@ -2609,7 +2609,7 @@ class ConflictScenarioTest {
 		UnitSnapshot kept = a.eventState().get(miaUnit);
 		assertWithoutPlace(kept, "Mia");
 		assertEquals("Fenster", kept.payload().get("comment").asText(), "B's Änderung beim Zuweisen");
-		assertEquals("CARD", kept.payload().get("paymentStatus").asText(), "A's Änderung bleibt");
+		assertEquals("CARD", kept.payload().at("/payments/0/method").asText(), "A's Änderung bleibt");
 		assertDoubleSale(b, miaUnit, miaUnit);
 		assertEquals(List.of(), a.open(), "A's Änderung weicht nicht");
 		assertModelShowsDoubleSale(a, 1, "Tom", miaId, "Mia");
@@ -2761,7 +2761,7 @@ class ConflictScenarioTest {
 			UnitSnapshot kept = a.eventState().get(miaUnit);
 			assertWithoutPlace(kept, "Mia");
 			assertEquals("Fenster", kept.payload().get("comment").asText(), "B's Änderung beim Zuweisen");
-			assertEquals("CARD", kept.payload().get("paymentStatus").asText(), "A's Änderung");
+			assertEquals("CARD", kept.payload().at("/payments/0/method").asText(), "A's Änderung");
 		} else {
 			assertEquals(Set.of(), carriers(a, miaId), "Mia bleibt storniert");
 		}
@@ -2795,7 +2795,7 @@ class ConflictScenarioTest {
 			assertEquals(Set.of(miaUnit), carriers(a, miaId), "Mia lebt genau einmal, ohne Platz");
 			UnitSnapshot kept = a.eventState().get(miaUnit);
 			assertEquals("Fenster2", kept.payload().get("comment").asText(), "Bs Bearbeitung der Wiederbelebung");
-			assertEquals("CARD", kept.payload().get("paymentStatus").asText(), "A's Änderung");
+			assertEquals("CARD", kept.payload().at("/payments/0/method").asText(), "A's Änderung");
 			assertEquals(ConflictNote.Kind.DOUBLE_SALE, open.get(0).note().kind());
 		} else {
 			assertEquals(Set.of(), carriers(a, miaId), "Mia bleibt storniert");

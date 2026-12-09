@@ -3,14 +3,20 @@ package de.eltviller_carneval_verein.karten.model;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
 import java.util.UUID;
 
 import com.fasterxml.jackson.annotation.JsonAnyGetter;
 import com.fasterxml.jackson.annotation.JsonAnySetter;
 import com.fasterxml.jackson.annotation.JsonIgnore;
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
+import com.fasterxml.jackson.annotation.JsonInclude;
+import com.fasterxml.jackson.annotation.JsonSetter;
+import com.fasterxml.jackson.annotation.Nulls;
 import com.fasterxml.jackson.databind.JsonNode;
 
 import javafx.beans.property.ObjectProperty;
@@ -21,8 +27,13 @@ import javafx.beans.property.SimpleObjectProperty;
  * Platzes (Reihenbuchstabe, Tisch- und Sitznummer, Kategorie, Rollstuhlkennzeichen). Die Buchung zeigt über
  * {@link #getSeatId()} auf den Sitz der Bestuhlung; ändert sich die Bestuhlung, bleibt die Momentaufnahme lesbar.
  * Die Setter nehmen jeden Wert an.
+ *
+ * <p>
+ * Die Zahlungen stehen in einer Liste ({@link #getPayments()}, KARV-199). Die Felder {@code paymentStatus},
+ * {@code paidAmount} und {@code paymentDate} von v1.1 und älter sind verbrannt: Sie werden nicht geschrieben und beim
+ * Lesen verworfen; vorher wandelt {@code repository.BookingPayments} sie in eine Zahlung um.
  */
-@JsonIgnoreProperties(ignoreUnknown = true)
+@JsonIgnoreProperties(value = { "paymentStatus", "paidAmount", "paymentDate" }, ignoreUnknown = true)
 public class Booking {
 	/**
 	 * Reihenfolge der Reihenbuchstaben wie bei Excel-Spalten: kürzere zuerst, dann alphabetisch ohne Groß- und
@@ -56,22 +67,19 @@ public class Booking {
 
 	/** Einzelpreis in Cent; {@code null} heißt: es gilt der Standardpreis der Vorstellung. */
 	private Integer price; // get,set
-	private final ObjectProperty<PaymentStatus> paymentStatus = new SimpleObjectProperty<>(PaymentStatus.NONE); // get,set
 	/**
-	 * Der gezahlte Betrag in Cent. {@code null} heißt: nicht bezahlt, oder älterer Stand ohne das Feld (dann gilt der
-	 * geltende Preis, siehe {@link #getPaidCents()}). Gesetzt beim Bezahlen über {@link SaleDates}, nicht im Setter; ändert
-	 * sich danach der Preis, bleibt der Betrag stehen.
+	 * Die Zahlungen in der Reihenfolge, in der sie entstanden oder zusammengeführt wurden; unveränderlich, ersetzt wird
+	 * die ganze Liste ({@link #setPayments}). Gespeichert als {@code payments}, eine leere Liste fehlt in der Datei.
 	 */
-	private Integer paidAmount; // get,set
+	private List<Payment> payments = List.of(); // get,set
 	private boolean collected; // get,set
 
 	/**
-	 * Tag der Reservierung, der Bezahlung und der Abholung. {@code null} heißt: die Aktion ist nicht erfolgt, oder das
-	 * Datum ist unbekannt (ältere Dateien). Gesetzt werden sie über {@link SaleDates}, nicht in den Settern: Jackson ruft
-	 * die Setter beim Laden auf.
+	 * Tag der Reservierung und der Abholung. {@code null} heißt: die Aktion ist nicht erfolgt, oder das Datum ist
+	 * unbekannt (ältere Dateien). Gesetzt werden sie über {@link SaleDates}, nicht in den Settern: Jackson ruft die Setter
+	 * beim Laden auf. Das Datum einer Zahlung steht an der Zahlung.
 	 */
 	private LocalDate reservationDate; // get,set
-	private LocalDate paymentDate; // get,set
 	private LocalDate collectionDate; // get,set
 
 	// Daten zum Reservierer
@@ -188,25 +196,19 @@ public class Booking {
 		this.price = price;
 	}
 
-	@JsonIgnore
-	public ObjectProperty<PaymentStatus> getPaymentStatusProperty() {
-		return paymentStatus;
+	/** Die Zahlungen, nicht veränderbar. */
+	@JsonInclude(JsonInclude.Include.NON_EMPTY)
+	public List<Payment> getPayments() {
+		return payments;
 	}
 
-	public PaymentStatus getPaymentStatus() {
-		return paymentStatus.get();
-	}
-
-	public void setPaymentStatus(PaymentStatus paymentStatus) {
-		this.paymentStatus.set(paymentStatus);
-	}
-
-	public Integer getPaidAmount() {
-		return paidAmount;
-	}
-
-	public void setPaidAmount(Integer paidAmount) {
-		this.paidAmount = paidAmount;
+	/**
+	 * Ersetzt die Zahlungen durch eine Kopie der Liste, ohne weitere Folgen ({@code null} aus einer Datei: keine). Ein
+	 * fehlender Eintrag ({@code null}) wird abgewiesen.
+	 */
+	@JsonSetter(nulls = Nulls.AS_EMPTY)
+	public void setPayments(List<Payment> payments) {
+		this.payments = List.copyOf(payments);
 	}
 
 	public boolean isCollected() {
@@ -223,14 +225,6 @@ public class Booking {
 
 	public void setReservationDate(LocalDate reservationDate) {
 		this.reservationDate = reservationDate;
-	}
-
-	public LocalDate getPaymentDate() {
-		return paymentDate;
-	}
-
-	public void setPaymentDate(LocalDate paymentDate) {
-		this.paymentDate = paymentDate;
 	}
 
 	public LocalDate getCollectionDate() {
@@ -291,17 +285,130 @@ public class Booking {
 		return parentPresentation != null ? parentPresentation.getPrice() : 0;
 	}
 
+	// Zahlungen, abgeleitet (KARV-199) -->
 	/**
-	 * Der gezahlte Betrag einer bezahlten Buchung: {@link #getPaidAmount()}, bei einem älteren Stand ohne Betrag der geltende
-	 * Preis; {@code null}, wenn die Buchung nicht bezahlt ist.
+	 * Gezahlt: die Summe der Beträge aller Zahlungen, eine Zahlung ohne Betrag (aus v1.1) mit dem geltenden Preis; 0 ohne
+	 * Zahlung. Hängt über den Preis von der Vorstellung ab.
 	 */
 	@JsonIgnore
-	public Integer getPaidCents() {
-		if (!isPaid()) {
-			return null;
+	public int getPaidCents() {
+		int paid = 0;
+		for (Payment payment : payments) {
+			paid += payment.getAmount() != null ? payment.getAmount() : getEffectivePrice();
 		}
-		return paidAmount != null ? paidAmount : getEffectivePrice();
+		return paid;
 	}
+
+	/** Offen: der geltende Preis minus gezahlt. Positiv fehlt etwas, negativ ist etwas zu erstatten. */
+	@JsonIgnore
+	public int getOpenCents() {
+		return getEffectivePrice() - getPaidCents();
+	}
+
+	/** Freikarte: reserviert, geltender Preis 0 und keine Zahlung. */
+	@JsonIgnore
+	public boolean isFreeTicket() {
+		return isReserved() && getEffectivePrice() == 0 && payments.isEmpty();
+	}
+
+	/** Die Zahlungsarten in der Reihenfolge ihres ersten Auftretens, ohne Wiederholung (für die Anzeige "Bar + Karte"). */
+	@JsonIgnore
+	public List<PaymentStatus> getPaymentMethods() {
+		Set<PaymentStatus> methods = new LinkedHashSet<>();
+		payments.forEach(payment -> methods.add(payment.getMethod()));
+		return List.copyOf(methods);
+	}
+
+	/** Das späteste Datum der Zahlungen; {@code null}, wenn keine ein Datum hat. */
+	@JsonIgnore
+	public LocalDate getLastPaymentDate() {
+		return payments.stream().map(Payment::getDate).filter(Objects::nonNull).max(Comparator.naturalOrder()).orElse(null);
+	}
+
+	/** Das früheste Datum der Zahlungen; {@code null}, wenn keine ein Datum hat. */
+	@JsonIgnore
+	public LocalDate getFirstPaymentDate() {
+		return payments.stream().map(Payment::getDate).filter(Objects::nonNull).min(Comparator.naturalOrder()).orElse(null);
+	}
+	// <-- Zahlungen, abgeleitet
+
+	// Übergangshüllen für die alten Zahlfelder (KARV-199), nur bis zur Umstellung der Oberfläche und der Tests -->
+	/** Kennung der Zahlung, die {@link #setPaymentStatus} anlegt; dieselbe wie {@code repository.BookingPayments.V1_ID}. */
+	private static final String OLD_STYLE_PAYMENT_ID = "v1";
+
+	/** {@link PaymentStatus#NONE} ohne Zahlung, sonst die Art der ersten Zahlung. */
+	@JsonIgnore
+	@Deprecated(forRemoval = true)
+	public PaymentStatus getPaymentStatus() {
+		return payments.isEmpty() ? PaymentStatus.NONE : payments.get(0).getMethod();
+	}
+
+	/** Eine neue Eigenschaft mit dem Wert von {@link #getPaymentStatus()}; sie folgt späteren Änderungen nicht. */
+	@JsonIgnore
+	@Deprecated(forRemoval = true)
+	public ObjectProperty<PaymentStatus> getPaymentStatusProperty() {
+		return new SimpleObjectProperty<>(getPaymentStatus());
+	}
+
+	/**
+	 * {@link PaymentStatus#NONE} (auch {@code null}) entfernt alle Zahlungen. Sonst bekommt die erste Zahlung die Art;
+	 * ohne Zahlung entsteht eine neue ohne Betrag und Datum mit der Kennung {@value #OLD_STYLE_PAYMENT_ID}, wie bei der
+	 * Umwandlung alter Buchungen: Sie steht für das alte Feld, und zwei Rechner, die dieselbe Buchung so bezahlen, haben
+	 * dieselbe Zahlung.
+	 */
+	@JsonIgnore
+	@Deprecated(forRemoval = true)
+	public void setPaymentStatus(PaymentStatus paymentStatus) {
+		if (paymentStatus == null || paymentStatus == PaymentStatus.NONE) {
+			setPayments(List.of());
+		} else if (payments.isEmpty()) {
+			setPayments(List.of(new Payment(OLD_STYLE_PAYMENT_ID, paymentStatus, null, null)));
+		} else {
+			Payment first = payments.get(0);
+			replaceFirstPayment(first.with(paymentStatus, first.getAmount(), first.getDate()));
+		}
+	}
+
+	/** Der Betrag der ersten Zahlung; {@code null} ohne Zahlung oder bei einer Zahlung ohne Betrag. */
+	@JsonIgnore
+	@Deprecated(forRemoval = true)
+	public Integer getPaidAmount() {
+		return payments.isEmpty() ? null : payments.get(0).getAmount();
+	}
+
+	/** Setzt den Betrag der ersten Zahlung; ohne Zahlung geschieht nichts. */
+	@JsonIgnore
+	@Deprecated(forRemoval = true)
+	public void setPaidAmount(Integer paidAmount) {
+		if (!payments.isEmpty()) {
+			Payment first = payments.get(0);
+			replaceFirstPayment(first.with(first.getMethod(), paidAmount, first.getDate()));
+		}
+	}
+
+	/** Das Datum der ersten Zahlung; {@code null} ohne Zahlung. */
+	@JsonIgnore
+	@Deprecated(forRemoval = true)
+	public LocalDate getPaymentDate() {
+		return payments.isEmpty() ? null : payments.get(0).getDate();
+	}
+
+	/** Setzt das Datum der ersten Zahlung; ohne Zahlung geschieht nichts. */
+	@JsonIgnore
+	@Deprecated(forRemoval = true)
+	public void setPaymentDate(LocalDate paymentDate) {
+		if (!payments.isEmpty()) {
+			Payment first = payments.get(0);
+			replaceFirstPayment(first.with(first.getMethod(), first.getAmount(), paymentDate));
+		}
+	}
+
+	private void replaceFirstPayment(Payment first) {
+		List<Payment> changed = new ArrayList<>(payments);
+		changed.set(0, first);
+		setPayments(changed);
+	}
+	// <-- Übergangshüllen
 
 	/** Setzt den Einzelpreis; ist der Wert gleich dem Standardpreis der Vorstellung, gilt wieder der Standardpreis. */
 	@JsonIgnore
@@ -318,25 +425,34 @@ public class Booking {
 		return lastName != null && !lastName.isBlank();
 	}
 
+	/**
+	 * Bezahlt: mit mindestens einer Zahlung und nichts offen, oder eine {@link #isFreeTicket() Freikarte}. Eine Buchung
+	 * ohne Nachnamen, deren Zahlungen den Preis decken, ist bezahlt.
+	 */
 	@JsonIgnore
 	public boolean isPaid() {
-		return getPaymentStatus() != null && getPaymentStatus().isPaid();
+		return (!payments.isEmpty() && getOpenCents() == 0) || isFreeTicket();
 	}
 
+	/**
+	 * {@link SeatStatus#SOLD}, wenn bezahlt; {@link SeatStatus#RESERVED}, wenn reserviert oder mit mindestens einer
+	 * Zahlung (teilweise bezahlt oder Erstattung offen, auch ohne Nachnamen); sonst {@link SeatStatus#FREE}.
+	 */
 	@JsonIgnore
 	public SeatStatus getStatus() {
 		if (isPaid()) {
 			return SeatStatus.SOLD;
 		}
-		if (isReserved()) {
+		if (isReserved() || !payments.isEmpty()) {
 			return SeatStatus.RESERVED;
 		}
 		return SeatStatus.FREE;
 	}
 
 	/**
-	 * Ob die Buchung ihren Sitz belegt: reserviert oder bezahlt ({@link #getStatus()} nicht frei), wie in der Saalansicht.
-	 * Reste einer alten Buchung ({@link #hasLeftovers()}) und ein Einzelpreis belegen ihn nicht (KARV-121).
+	 * Ob die Buchung ihren Sitz belegt: reserviert, mit Zahlungen oder bezahlt ({@link #getStatus()} nicht frei), wie in
+	 * der Saalansicht. Reste einer alten Buchung ({@link #hasLeftovers()}) und ein Einzelpreis belegen ihn nicht
+	 * (KARV-121).
 	 */
 	@JsonIgnore
 	public boolean isTaken() {
@@ -344,15 +460,14 @@ public class Booking {
 	}
 
 	/**
-	 * Ob die Buchung Daten trägt, die nicht verloren gehen dürfen: Name, E-Mail, Kommentar, ein Zahlstatus oder
-	 * abgeholt, dazu Felder einer neueren Version, die diese nicht kennt, sofern sie einen Wert tragen (ein neues Feld mit
+	 * Ob die Buchung Daten trägt, die nicht verloren gehen dürfen: Name, E-Mail, Kommentar, eine Zahlung oder abgeholt,
+	 * dazu Felder einer neueren Version, die diese nicht kennt, sofern sie einen Wert tragen (ein neues Feld mit
 	 * Standardwert steht als {@code null} in der Datei, {@link UnknownFields#hasValues}). Ein bloßer Einzelpreis zählt
 	 * nicht. Dieselben Felder benennt {@link #dataLabels()}.
 	 */
 	public boolean hasData() {
-		return !isBlank(lastName) || !isBlank(firstName) || !isBlank(eMail) || !isBlank(comment)
-				|| (getPaymentStatus() != null && getPaymentStatus() != PaymentStatus.NONE) || collected
-				|| unknown.hasValues();
+		return !isBlank(lastName) || !isBlank(firstName) || !isBlank(eMail) || !isBlank(comment) || !payments.isEmpty()
+				|| collected || unknown.hasValues();
 	}
 
 	/**
@@ -373,7 +488,7 @@ public class Booking {
 		if (!isBlank(comment)) {
 			labels.add("Kommentar");
 		}
-		if (getPaymentStatus() != null && getPaymentStatus() != PaymentStatus.NONE) {
+		if (!payments.isEmpty()) {
 			labels.add("Zahlung");
 		}
 		if (collected) {
@@ -407,16 +522,20 @@ public class Booking {
 		this.wheelchairAccessible = seat.isWheelchairAccessible();
 	}
 
-	/** Kopie aller gespeicherten Felder (auch "Ohne Platz"); ohne Vorstellung als Elternteil. */
+	/**
+	 * Kopie aller gespeicherten Felder (auch "Ohne Platz"). Sie kennt die Vorstellung als Elternteil, damit Preis, gezahlt
+	 * und Status stimmen (KARV-199), steht aber nicht in deren Liste der Buchungen.
+	 */
 	public Booking copy() {
 		Booking copy = new Booking();
 		copy.copyFrom(this);
+		copy.setParent(parentPresentation);
 		return copy;
 	}
 
 	/**
-	 * Übernimmt alle gespeicherten Felder eines anderen Stands, auch die Kennung, den Sitz und "Ohne Platz". Der
-	 * Elternverweis bleibt.
+	 * Übernimmt alle gespeicherten Felder eines anderen Stands, auch die Kennung, den Sitz, "Ohne Platz" und eine tiefe
+	 * Kopie der Zahlungen. Der Elternverweis bleibt.
 	 */
 	public void copyFrom(Booking source) {
 		setId(source.getId());
@@ -427,11 +546,9 @@ public class Booking {
 		setCategory(source.getCategory());
 		setWheelchairAccessible(source.isWheelchairAccessible());
 		setPrice(source.getPrice());
-		setPaymentStatus(source.getPaymentStatus());
-		setPaidAmount(source.getPaidAmount());
+		setPayments(source.payments.stream().map(Payment::copy).toList());
 		setCollected(source.isCollected());
 		setReservationDate(source.getReservationDate());
-		setPaymentDate(source.getPaymentDate());
 		setCollectionDate(source.getCollectionDate());
 		setLastName(source.getLastName());
 		setFirstName(source.getFirstName());
@@ -442,8 +559,8 @@ public class Booking {
 	}
 
 	/**
-	 * Leert die Kundendaten (alles, was {@link #hasData()} prüft, dazu die Daten von Reservierung, Bezahlung und
-	 * Abholung, den gezahlten Betrag, den Einzelpreis und "Ohne Platz"). Sitz und Momentaufnahme des Platzes bleiben. Die
+	 * Leert die Kundendaten (alles, was {@link #hasData()} prüft, also auch die Zahlungen, dazu die Daten von
+	 * Reservierung und Abholung, den Einzelpreis und "Ohne Platz"). Sitz und Momentaufnahme des Platzes bleiben. Die
 	 * Buchung bekommt eine neue Kennung, denn eine Buchung ohne Daten ist nicht mehr dieselbe Buchung.
 	 */
 	public void clearCustomerData() {
@@ -451,11 +568,9 @@ public class Booking {
 		setFirstName(null);
 		setEMail(null);
 		setComment(null);
-		setPaymentStatus(PaymentStatus.NONE);
-		setPaidAmount(null);
+		setPayments(List.of());
 		setCollected(false);
 		setReservationDate(null);
-		setPaymentDate(null);
 		setCollectionDate(null);
 		setPrice(null);
 		setUnassigned(false);
@@ -464,7 +579,7 @@ public class Booking {
 	}
 
 	/**
-	 * Ob die Buchung eines Sitzes frei ist (kein Nachname, nicht bezahlt) und trotzdem Daten trägt, etwa einen Kommentar
+	 * Ob die Buchung eines Sitzes frei ist (kein Nachname, keine Zahlung) und trotzdem Daten trägt, etwa einen Kommentar
 	 * oder einen Vornamen. Solche Reste verwirft {@link #clearLeftovers()}, sobald eine neue Buchung den Sitz bekommt
 	 * (KARV-121). Eine Buchung ohne Platz hat keine Reste: Ihre Daten sind alles, was von ihr bleibt.
 	 */

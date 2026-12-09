@@ -65,13 +65,14 @@ class SaleDatesTest {
 	}
 
 	@Test
-	void zahlung_zuruecknehmen_laesst_das_datum_stehen_und_erneutes_setzen_ueberschreibt() {
+	void zahlung_zuruecknehmen_entfernt_das_datum_und_erneutes_setzen_setzt_heute() {
 		Booking booking = new Booking();
 		booking.setPaymentStatus(PaymentStatus.CASH);
 		booking.setPaymentDate(EARLIER);
 
+		// das Datum steht an der Zahlung und geht mit ihr (KARV-199, bisher blieb es stehen)
 		SaleDates.change(booking, b -> b.setPaymentStatus(PaymentStatus.NONE), TODAY);
-		assertEquals(EARLIER, booking.getPaymentDate());
+		assertNull(booking.getPaymentDate());
 
 		SaleDates.change(booking, b -> b.setPaymentStatus(PaymentStatus.TRANSFER), TODAY);
 		assertEquals(TODAY, booking.getPaymentDate());
@@ -171,7 +172,7 @@ class SaleDatesTest {
 		SaleDates.change(booking, b -> b.setPaymentStatus(PaymentStatus.NONE), TODAY);
 
 		assertNull(booking.getPaidAmount());
-		assertEquals(EARLIER, booking.getPaymentDate());
+		assertNull(booking.getPaymentDate(), "das Datum geht mit der Zahlung (KARV-199, bisher blieb es stehen)");
 	}
 
 	@Test

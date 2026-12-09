@@ -14,6 +14,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.List;
 
+import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Test;
 
 import com.fasterxml.jackson.databind.node.ObjectNode;
@@ -136,7 +137,7 @@ class BookingFateTest {
 				arrived(OTHER, S4, booking("m", "s4")), false);
 
 		assertEquals(S4, fate.carrier());
-		assertEquals("CARD", fate.content().get("paymentStatus").asText());
+		assertEquals("CARD", fate.content().at("/payments/0/method").asText());
 		assertEquals("s4", fate.content().get("seatId").asText());
 		assertEquals(List.of(), fate.notes());
 	}
@@ -208,7 +209,7 @@ class BookingFateTest {
 				false);
 
 		assertEquals(M, fate.carrier());
-		assertEquals("CARD", fate.content().get("paymentStatus").asText());
+		assertEquals("CARD", fate.content().at("/payments/0/method").asText());
 		assertEquals("neu@example.org", fate.content().get("email").asText());
 		assertTrue(fate.content().get("unassigned").asBoolean());
 		ConflictNote note = only(fate, M);
@@ -236,6 +237,7 @@ class BookingFateTest {
 
 	/** Die Koppelregel für Zahlung und Preis gilt auch beim Übernehmen der Felder eines gescheiterten Umzugs (E9). */
 	@Test
+	@Disabled("KARV-199: Die Koppelregel entfällt; Aufgabe 5 entfernt Regel und Test")
 	void e9CouplesPaymentAndPrice() {
 		Version priced = world.version(THIRD, null, withoutPlace("m", b -> b.setPrice(2000)));
 		BookingTrail mine = new BookingTrail(Kind.FAILED, world.version(OWN, priced, null, to(S1)),
@@ -250,13 +252,14 @@ class BookingFateTest {
 		BookingFate fate = BookingFate.decide("m", M, priced, mine, theirs, false, OWN, true, false);
 
 		assertEquals(2500, fate.content().get("price").asInt(), "der Preis von Deren gilt");
-		assertEquals(2000, fate.content().get("paidAmount").asInt(), "die Zahlung bleibt");
+		assertEquals(2000, fate.content().at("/payments/0/amount").asInt(), "die Zahlung bleibt");
 		ConflictNote note = only(fate, M);
 		assertTrue(note.fields().stream().anyMatch(field -> field.group().equals("price")), note.toString());
 	}
 
 	/** Die Koppelregel gilt auch beim Übertragen auf eine angekommene Kopie (E5). */
 	@Test
+	@Disabled("KARV-199: Die Koppelregel entfällt; Aufgabe 5 entfernt Regel und Test")
 	void e5CouplesPaymentAndPrice() {
 		Version priced = world.version(THIRD, null, withoutPlace("m", b -> b.setPrice(2000)));
 		BookingTrail mine = new BookingTrail(Kind.KEPT, null, world.version(OWN, priced, withoutPlace("m", b -> {
@@ -271,7 +274,7 @@ class BookingFateTest {
 
 		assertEquals(S4, fate.carrier());
 		assertEquals(2500, fate.content().get("price").asInt());
-		assertEquals(2000, fate.content().get("paidAmount").asInt());
+		assertEquals(2000, fate.content().at("/payments/0/amount").asInt());
 		ConflictNote note = only(fate, M);
 		assertEquals(List.of("price"), note.fields().stream().map(ConflictNote.FieldConflict::group).toList());
 		assertEquals(S4, note.moved());

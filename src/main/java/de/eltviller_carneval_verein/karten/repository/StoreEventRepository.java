@@ -605,7 +605,7 @@ public class StoreEventRepository implements EventRepository {
 		});
 		try {
 			switch (unit.type()) {
-			case BOOKING -> ((Booking) model).copyFrom(MAPPER.treeToValue(merged, Booking.class));
+			case BOOKING -> ((Booking) model).copyFrom(MAPPER.treeToValue(BookingPayments.upgraded(merged), Booking.class));
 			case EVENT -> ((Event) model).copyFrom(MAPPER.treeToValue(merged, Event.class));
 			case PRESENTATION -> {
 				Presentation presentation = (Presentation) model;
@@ -698,10 +698,13 @@ public class StoreEventRepository implements EventRepository {
 		});
 	}
 
-	/** Liest den Inhalt einer Buchungs-Version als neues Objekt; {@code null}, wenn er sich nicht lesen lässt. */
+	/**
+	 * Liest den Inhalt einer Buchungs-Version als neues Objekt, eine Version aus v1.1 umgewandelt (KARV-199);
+	 * {@code null}, wenn er sich nicht lesen lässt.
+	 */
 	public Booking readBooking(ObjectNode payload) {
 		try {
-			return MAPPER.treeToValue(payload, Booking.class);
+			return MAPPER.treeToValue(BookingPayments.upgraded(payload), Booking.class);
 		} catch (JsonProcessingException | RuntimeException e) {
 			LOG.warning("Der Inhalt einer Buchung lässt sich nicht lesen: " + StoreMessages.describe(e).lines().findFirst().orElse(""));
 			return null;

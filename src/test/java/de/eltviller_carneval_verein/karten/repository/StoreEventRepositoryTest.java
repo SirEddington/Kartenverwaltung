@@ -401,12 +401,12 @@ class StoreEventRepositoryTest {
 	}
 
 	@Test
-	void olderBookingWithoutPaidAmountIsNotRewritten(@TempDir Path appData) throws IOException {
+	void olderBookingWithOldPaymentFieldsIsNotRewritten(@TempDir Path appData) throws IOException {
 		SyncService sync = started(appData);
 		Event event = eventWithBookings();
 		TestRepositories.events(sync).saveEvent(event);
 		sync.flushIndex();
-		// wie eine Datei aus der Zeit vor dem Feld paidAmount (KARV-102)
+		// wie eine Datei aus v1.1 mit den alten Zahlfeldern, die die Umwandlung beim Lesen verwirft (KARV-199)
 		List<Path> bookingFiles;
 		try (Stream<Path> walk = Files.walk(appData.resolve("data/events"))) {
 			bookingFiles = walk.filter(Files::isRegularFile)
@@ -415,7 +415,7 @@ class StoreEventRepositoryTest {
 		assertFalse(bookingFiles.isEmpty());
 		for (Path file : bookingFiles) {
 			String text = Files.readString(file);
-			String older = text.replaceAll(",\\s*\"paidAmount\"\\s*:\\s*null", "");
+			String older = text.replaceFirst("\"collected\"", "\"paymentStatus\":\"NONE\",\"paymentDate\":null,\"collected\"");
 			assertNotEquals(text, older, "das Feld steht in " + file);
 			Files.writeString(file, older);
 		}

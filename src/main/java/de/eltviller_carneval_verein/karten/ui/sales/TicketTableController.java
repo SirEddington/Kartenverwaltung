@@ -226,8 +226,9 @@ public class TicketTableController implements ContentController, SalesStateAware
 		colLastName.setCellValueFactory(TicketCells.value(dto -> new SimpleStringProperty(dto.getBooking().getLastName())));
 		colFirstName.setCellValueFactory(TicketCells.value(dto -> new SimpleStringProperty(dto.getBooking().getFirstName())));
 		colPrice.setCellValueFactory(TicketCells.value(dto -> new SimpleDoubleProperty(dto.getBooking().getEffectivePrice() / 100.0).asObject()));
-		// gezahlter Betrag nur bei bezahlten Buchungen, sonst leer
-		colPaidAmount.setCellValueFactory(TicketCells.value(dto -> new SimpleObjectProperty<>(MoneyFormat.toEuros(dto.getBooking().getPaidCents()))));
+		// gezahlter Betrag nur bei Buchungen mit Zahlungen, sonst leer
+		colPaidAmount.setCellValueFactory(TicketCells.value(dto -> new SimpleObjectProperty<>(dto.getBooking().getPayments().isEmpty() ? null
+				: MoneyFormat.toEuros(dto.getBooking().getPaidCents()))));
 		colPaymentStatus.setCellValueFactory(TicketCells.value(dto -> dto.getBooking().getPaymentStatusProperty()));
 		colComment.setCellValueFactory(TicketCells.value(dto -> new SimpleStringProperty(dto.getBooking().getComment())));
 

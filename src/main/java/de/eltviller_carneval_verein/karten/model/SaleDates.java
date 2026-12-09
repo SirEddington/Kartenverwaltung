@@ -38,8 +38,10 @@ public final class SaleDates {
 
 	/** Wie {@link #change(Booking, Consumer)}, mit einem festen "heute" (für Tests). */
 	public static void change(Booking booking, Consumer<Booking> edit, LocalDate today) {
+		// "bezahlt" heißt hier vorläufig "hat Zahlungen" (KARV-199): Sonst leerte die Regel für offene Buchungen den Betrag
+		// einer Teilzahlung
 		boolean wasReserved = booking.isReserved();
-		boolean wasPaid = booking.isPaid();
+		boolean wasPaid = hasPayments(booking);
 		boolean wasCollected = booking.isCollected();
 		LocalDate reservationDate = booking.getReservationDate();
 		LocalDate paymentDate = booking.getPaymentDate();
@@ -49,9 +51,9 @@ public final class SaleDates {
 
 		edit.accept(booking);
 
-		if (!booking.isPaid()) {
-			booking.setPaidAmount(null);
-		} else if (Objects.equals(paidAmount, booking.getPaidAmount())) { // die Änderung hat den Betrag nicht selbst gesetzt
+		boolean paid = hasPayments(booking);
+		// ohne Zahlung gibt es keinen Betrag mehr, der zu leeren wäre
+		if (paid && Objects.equals(paidAmount, booking.getPaidAmount())) { // die Änderung hat den Betrag nicht selbst gesetzt
 			if (!wasPaid) {
 				booking.setPaidAmount(booking.getEffectivePrice());
 			} else if (paidAmount == null && booking.getEffectivePrice() != price) {
@@ -62,11 +64,15 @@ public final class SaleDates {
 		if (!wasReserved && booking.isReserved() && Objects.equals(reservationDate, booking.getReservationDate())) {
 			booking.setReservationDate(today);
 		}
-		if (!wasPaid && booking.isPaid() && Objects.equals(paymentDate, booking.getPaymentDate())) {
+		if (!wasPaid && paid && Objects.equals(paymentDate, booking.getPaymentDate())) {
 			booking.setPaymentDate(today);
 		}
 		if (!wasCollected && booking.isCollected() && Objects.equals(collectionDate, booking.getCollectionDate())) {
 			booking.setCollectionDate(today);
 		}
+	}
+
+	private static boolean hasPayments(Booking booking) {
+		return !booking.getPayments().isEmpty();
 	}
 }

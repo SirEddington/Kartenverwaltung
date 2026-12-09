@@ -35,6 +35,9 @@ class SeatBulkEditTest {
 		Booking first = seat(1, "Meier", 1000);
 		Booking second = seat(2, "Schulz", 1000);
 
+		// das Datum steht an der Zahlung (KARV-199)
+		first.setPaymentStatus(PaymentStatus.CASH);
+		second.setPaymentStatus(PaymentStatus.CASH);
 		first.setPaymentDate(LocalDate.of(2026, 10, 2));
 		second.setPaymentDate(LocalDate.of(2026, 10, 2));
 		assertEquals(Optional.of(LocalDate.of(2026, 10, 2)), new SeatBulkEdit(List.of(first, second)).paymentDate().common());

@@ -127,6 +127,7 @@ class TicketColumnTest {
 	@Test
 	void datumAlsTTMMJJJJ() {
 		BookingDTO a = row();
+		a.getBooking().setPaymentStatus(PaymentStatus.CASH); // das Datum steht an der Zahlung (KARV-199)
 		a.getBooking().setPaymentDate(LocalDate.of(2026, 2, 3));
 		Object key = TicketColumn.PAID_ON.keyOf(a);
 		assertEquals("03.02.2026", TicketColumn.PAID_ON.textOf(key, a));

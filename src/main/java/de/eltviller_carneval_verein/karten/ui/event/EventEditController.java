@@ -568,7 +568,8 @@ public class EventEditController {
 		});
 
 		// Gezahlter Betrag: nur bei bezahlten Buchungen, sonst leer und nicht bearbeitbar
-		colSeatPaidAmount.setCellValueFactory(cell -> new SimpleObjectProperty<>(MoneyFormat.toEuros(cell.getValue().getPaidCents())));
+		colSeatPaidAmount.setCellValueFactory(cell -> new SimpleObjectProperty<>(cell.getValue().getPayments().isEmpty() ? null
+				: MoneyFormat.toEuros(cell.getValue().getPaidCents())));
 		colSeatPaidAmount.setCellFactory(ParsingTextFieldTableCell.forTableColumn(new GermanDecimalStringConverter(), InputIssue.NOT_A_NUMBER, "Bezahlt",
 				EntityLabels::booking, Booking::isPaid));
 		colSeatPaidAmount.setOnEditCommit(e -> {

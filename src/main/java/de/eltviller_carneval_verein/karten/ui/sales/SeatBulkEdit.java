@@ -54,7 +54,7 @@ public final class SeatBulkEdit {
 		firstName = text(Booking::getFirstName, Booking::setFirstName);
 		paymentStatus = new Field<>(Booking::getPaymentStatus, Booking::setPaymentStatus, null);
 		price = new Field<>(Booking::getEffectivePrice, Booking::setEffectivePrice, null);
-		paidAmount = new Field<>(Booking::getPaidCents, Booking::setPaidAmount, null);
+		paidAmount = new Field<>(booking -> booking.getPayments().isEmpty() ? null : booking.getPaidCents(), Booking::setPaidAmount, null);
 		collected = new Field<>(Booking::isCollected, Booking::setCollected, null);
 		comment = text(Booking::getComment, Booking::setComment);
 		reservationDate = new Field<>(Booking::getReservationDate, Booking::setReservationDate, null);
@@ -99,8 +99,8 @@ public final class SeatBulkEdit {
 	}
 
 	/**
-	 * Gezahlter Betrag je bezahlter Buchung in Cent ({@link Booking#getPaidCents()}); offene Buchungen haben keinen, ihr
-	 * Wert ist {@code null}. Eine Eingabe gilt nur für Buchungen, die nach dem Übernehmen bezahlt sind ({@link SaleDates});
+	 * Gezahlter Betrag je Buchung mit Zahlungen in Cent ({@link Booking#getPaidCents()}); Buchungen ohne Zahlung haben
+	 * keinen, ihr Wert ist {@code null}. Eine Eingabe gilt nur für Buchungen, die nach dem Übernehmen bezahlt sind ({@link SaleDates});
 	 * ohne Eingabe bekommt jede neu bezahlte Buchung ihren eigenen Preis.
 	 */
 	public Field<Integer> paidAmount() {

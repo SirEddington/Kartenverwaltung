@@ -982,8 +982,10 @@ final class UnitMapper {
 	private static <T> T parse(UnitSnapshot snapshot, Class<T> type, Function<T, String> mismatchOf) {
 		T value;
 		try {
-			// treeToValue verändert den Baum nicht; die Payloads gehören dem Index
-			value = MAPPER.treeToValue(snapshot.payload(), type);
+			// treeToValue verändert den Baum nicht, upgraded arbeitet auf einer Kopie; die Payloads gehören dem Index. Eine
+			// Buchung aus v1.1 wird vorher in die Liste der Zahlungen umgewandelt (KARV-199).
+			ObjectNode payload = type == Booking.class ? BookingPayments.upgraded(snapshot.payload()) : snapshot.payload();
+			value = MAPPER.treeToValue(payload, type);
 		} catch (JsonProcessingException | RuntimeException e) {
 			LOG.warning("Die Einheit " + snapshot.unit().relativePath() + " lässt sich nicht lesen: "
 					+ StoreMessages.describe(e).lines().findFirst().orElse(""));

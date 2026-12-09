@@ -114,7 +114,114 @@ class ContentRulesTest {
 
 	@Test
 	void rulesIdIsComputedFromItsInputs() {
-		assertEquals("gate-1;payment=CARD,CASH,NONE,TRANSFER;requires=cashRegisters", ContentRules.GATE.rulesId());
-		assertEquals(Set.of("Booking.paymentStatus"), ContentRules.STRICT_FIELDS);
+		assertEquals("gate-2;payment=CARD,CASH,NONE,TRANSFER;requires=cashRegisters", ContentRules.GATE.rulesId());
+		assertEquals(Set.of("Booking.paymentStatus", "Payment.method"), ContentRules.STRICT_FIELDS);
 	}
+
+	// Bauform der Liste payments (KARV-199) -->
+	private static final String VALID = "{\"id\":\"z1\",\"amount\":1500,\"method\":\"CARD\",\"date\":\"2026-12-14\"}";
+
+	/** Eine Buchung mit diesen Zahlungen (Inhalt des Arrays). */
+	private static String withPayments(String entries) {
+		return "{\"id\":\"b1\",\"payments\":[" + entries + "]}";
+	}
+
+	/** Die gültige Zahlung mit einem ersetzten oder entfernten Feld ({@code value} {@code null}: entfernt). */
+	private static String validWith(String field, String value) throws Exception {
+		ObjectNode payment = payload(VALID);
+		if (value == null) {
+			payment.remove(field);
+		} else {
+			payment.set(field, MAPPER.readTree(value));
+		}
+		return payment.toString();
+	}
+
+	@Test
+	void paymentsNotAnArrayLocks() throws Exception {
+		assertTrue(newer(BOOKING, "{\"payments\":{}}"));
+		assertTrue(newer(BOOKING, "{\"payments\":\"CASH\"}"));
+		assertTrue(newer(BOOKING, "{\"payments\":1}"));
+	}
+
+	@Test
+	void paymentEntryNotAnObjectLocks() throws Exception {
+		assertTrue(newer(BOOKING, withPayments("1")));
+		assertTrue(newer(BOOKING, withPayments("null")));
+		assertTrue(newer(BOOKING, withPayments("\"z1\"")));
+		assertTrue(newer(BOOKING, withPayments(VALID + ",[]")));
+	}
+
+	@Test
+	void paymentIdMissingEmptyNumberOrDuplicateLocks() throws Exception {
+		assertTrue(newer(BOOKING, withPayments(validWith("id", null))), "fehlt");
+		assertTrue(newer(BOOKING, withPayments(validWith("id", "null"))), "null");
+		assertTrue(newer(BOOKING, withPayments(validWith("id", "\"\""))), "leer");
+		assertTrue(newer(BOOKING, withPayments(validWith("id", "7"))), "Zahl");
+		assertTrue(newer(BOOKING, withPayments(VALID + "," + validWith("method", "\"CASH\""))), "doppelt");
+	}
+
+	@Test
+	void paymentAmountNotAnIntLocks() throws Exception {
+		assertTrue(newer(BOOKING, withPayments(validWith("amount", "1.5"))));
+		assertTrue(newer(BOOKING, withPayments(validWith("amount", "1500.0"))));
+		assertTrue(newer(BOOKING, withPayments(validWith("amount", "\"x\""))));
+		assertTrue(newer(BOOKING, withPayments(validWith("amount", "3000000000"))));
+		assertFalse(newer(BOOKING, withPayments(validWith("amount", "-500"))), "Erstattung");
+		assertFalse(newer(BOOKING, withPayments(validWith("amount", "0"))), "Zahlung über 0 €");
+	}
+
+	@Test
+	void paymentDateNotIsoLocks() throws Exception {
+		assertTrue(newer(BOOKING, withPayments(validWith("date", "\"14.12.2026\""))));
+		assertTrue(newer(BOOKING, withPayments(validWith("date", "\"2026-02-30\""))));
+		assertTrue(newer(BOOKING, withPayments(validWith("date", "[2026,12,14]"))));
+		assertTrue(newer(BOOKING, withPayments(validWith("date", "20261214"))));
+	}
+
+	@Test
+	void paymentMethodNotAPaidStatusLocks() throws Exception {
+		for (String method : List.of("\"NONE\"", "\"BITCOIN\"", "\"cash\"", "null", "3")) {
+			assertTrue(newer(BOOKING, withPayments(validWith("method", method))), method);
+		}
+		assertTrue(newer(BOOKING, withPayments(validWith("method", null))), "fehlt");
+		for (String method : List.of("CASH", "CARD", "TRANSFER")) {
+			assertFalse(newer(BOOKING, withPayments(validWith("method", "\"" + method + "\""))), method);
+		}
+	}
+
+	/**
+	 * Ein unbekannter oder nicht als Text geschriebener {@code paymentStatus} sperrt auf dem rohen Inhalt, auch neben einer
+	 * gültigen Liste; die Umwandlung verwürfe ihn sonst still.
+	 */
+	@Test
+	void unknownPaymentStatusLocksAlsoBesideValidList() throws Exception {
+		assertTrue(newer(BOOKING, "{\"paymentStatus\":\"x-test-voucher\",\"payments\":[" + VALID + "]}"));
+		assertTrue(newer(BOOKING, "{\"paymentStatus\":3,\"payments\":[" + VALID + "]}"));
+		assertTrue(newer(BOOKING, "{\"paymentStatus\":{},\"payments\":[" + VALID + "]}"));
+		assertTrue(newer(BOOKING, "{\"paymentStatus\":3}"));
+	}
+
+	@Test
+	void wellFormedPaymentsDoNotLock() throws Exception {
+		assertFalse(newer(BOOKING, "{\"payments\":null}"));
+		assertFalse(newer(BOOKING, "{\"payments\":[]}"));
+		assertFalse(newer(BOOKING, withPayments(VALID)));
+		assertFalse(newer(BOOKING, withPayments(VALID + "," + validWith("id", "\"z2\""))));
+		assertFalse(newer(BOOKING, withPayments("{\"id\":\"v1\",\"method\":\"CASH\"}")), "ohne Betrag und Datum");
+		assertFalse(newer(BOOKING, withPayments("{\"id\":\"v1\",\"method\":\"CASH\",\"amount\":null,\"date\":null}")));
+		assertFalse(newer(BOOKING, withPayments(validWith("x-test-neu", "{\"a\":1}"))), "unbekanntes Feld");
+		assertFalse(newer(BOOKING, "{\"paymentStatus\":\"CASH\",\"payments\":[" + VALID + "]}"), "alte Felder neben Liste");
+	}
+
+	@Test
+	void paymentsOnlyCountForBookings() throws Exception {
+		for (Map.Entry<String, UnitKey> kind : ALL_KINDS.entrySet()) {
+			if (kind.getValue() != BOOKING) {
+				assertFalse(newer(kind.getValue(), "{\"payments\":1}"), kind.getKey());
+			}
+		}
+		assertTrue(newer(UnitKey.unassignedBooking("e1", "p1", "b1"), "{\"payments\":1}"));
+	}
+	// <-- Bauform
 }
