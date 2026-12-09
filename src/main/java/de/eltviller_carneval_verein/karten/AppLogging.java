@@ -26,9 +26,19 @@ public final class AppLogging {
 	private AppLogging() {
 	}
 
+	/** Namensmuster der Log-Dateien für {@link FileHandler} ({@code %g} ist die Nummer der Datei). */
+	private static final String FILE_PATTERN = "kartenverwaltung-%g.log";
+	/** Name der ersten Log-Datei, der mit der Nummer 0 aus {@link #FILE_PATTERN}. */
+	public static final String FIRST_LOG_FILE = "kartenverwaltung-0.log";
+
 	/** Verzeichnis, in dem die Log-Dateien liegen. */
 	public static File logDir() {
-		return new File(AppPaths.appDataDir(), "logs");
+		return logDir(AppPaths.appDataDir());
+	}
+
+	/** Das Verzeichnis der Log-Dateien unter dem Datenordner {@code appData} (KARV-139). */
+	public static File logDir(File appData) {
+		return new File(appData, "logs");
 	}
 
 	/** Richtet die Log-Datei ein; mehrfaches Aufrufen ist harmlos. Ein Fehler hier verhindert nie den Start. */
@@ -39,7 +49,7 @@ public final class AppLogging {
 		initialized = true;
 		try {
 			Files.createDirectories(logDir().toPath());
-			FileHandler handler = new FileHandler(new File(logDir(), "kartenverwaltung-%g.log").getPath(), MAX_BYTES_PER_FILE, FILE_COUNT, true);
+			FileHandler handler = new FileHandler(new File(logDir(), FILE_PATTERN).getPath(), MAX_BYTES_PER_FILE, FILE_COUNT, true);
 			handler.setEncoding("UTF-8");
 			handler.setFormatter(new LineFormatter());
 			Logger.getLogger("").addHandler(handler);

@@ -8,6 +8,7 @@ import java.util.Optional;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
 
+import de.eltviller_carneval_verein.karten.ui.shared.FeedbackTexts;
 import de.eltviller_carneval_verein.karten.ui.shared.UpdateTexts;
 import de.eltviller_carneval_verein.karten.update.AppVersion;
 import de.eltviller_carneval_verein.karten.update.FolderOffer;
@@ -55,11 +56,14 @@ public final class InfoSection {
 	 * @param updateFromFolder „Jetzt aktualisieren“ aus dem gemeinsamen Ordner
 	 * @param updateViaBrowser „Update im Browser laden“
 	 * @param patchNotes       „Patchnotes anzeigen“ und der Link „Was ist neu in Version …?“ (KARV-125)
+	 * @param feedback         öffnet den Dialog „Vorschlag oder Fehler melden“; leer, wenn kein Formular eingestellt ist,
+	 *                         dann fehlt die Zeile „Rückmeldung“ (KARV-139)
 	 */
 	public static SettingsSection build(Optional<AppVersion> version, Optional<Installation> inst,
 			ReadOnlyObjectProperty<UpdateState> state, ReadOnlyObjectProperty<FolderState> folder,
 			Supplier<String> ownMachineId, Runnable checkNow, Consumer<UpdateState.Available> update,
-			Consumer<FolderOffer> updateFromFolder, Runnable updateViaBrowser, PatchNoteActions patchNotes) {
+			Consumer<FolderOffer> updateFromFolder, Runnable updateViaBrowser, PatchNoteActions patchNotes,
+			Optional<Runnable> feedback) {
 		List<SettingRow> rows = new ArrayList<>();
 		Label versionLabel = new Label(version.map(AppVersion::display).orElse(UpdateTexts.DEVELOPMENT_VERSION));
 		versionLabel.setId("update-version");
@@ -70,6 +74,14 @@ public final class InfoSection {
 		showPatchNotes.setMinWidth(Region.USE_PREF_SIZE);
 		showPatchNotes.setOnAction(e -> patchNotes.showPatchNotes().run());
 		rows.add(new SettingRow(UpdateTexts.PATCH_NOTES_ROW, null, showPatchNotes));
+		feedback.ifPresent(open -> {
+			Button report = new Button(FeedbackTexts.OPEN);
+			report.setId("feedback-open");
+			report.getStyleClass().add("button-default");
+			report.setMinWidth(Region.USE_PREF_SIZE);
+			report.setOnAction(e -> open.run());
+			rows.add(new SettingRow(FeedbackTexts.ROW, null, report));
+		});
 		rows.add(new SettingRow(UpdateTexts.ROW_UPDATES, null, new UpdatesRow(version, inst, state, folder, ownMachineId,
 				checkNow, update, updateFromFolder, updateViaBrowser, patchNotes).node));
 		if (inst.map(i -> i.plattform() == Plattform.WINDOWS_PAKET).orElse(false)) {

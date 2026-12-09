@@ -250,7 +250,13 @@ effect with "Speichern".
 |---|---|
 | **Gemeinsamer Ordner** | folder ("Durchsuchen …", "Verbinden"/"Trennen"), computer name ("Ändern"), operator ("Bediener wechseln"), "Buchungen sofort speichern" (on), "Verbindung zum Cloud-Server prüfen" (on) |
 | **Anzeige** | "Anzeige beim Start wiederherstellen" (on): keep the choices of the "Anzeige" menu for the next start |
-| **Info und Updates** | installed version, state of the update check, "Jetzt prüfen", "Jetzt aktualisieren", "Update im Browser laden", "Patchnotes anzeigen", workstations at the shared folder |
+| **Info und Updates** | installed version, state of the update check, "Jetzt prüfen", "Jetzt aktualisieren", "Update im Browser laden", "Patchnotes anzeigen", "Vorschlag oder Fehler melden…" (only when the package has a feedback form, see below), workstations at the shared folder |
+
+**Reporting a suggestion or an error.** "Vorschlag oder Fehler melden…" opens a small window: "Vorschlag melden…"
+and "Fehler melden…" open the form in the browser, prefilled with version, system and computer name where the portal
+allows it. The form asks for an e-mail address; no customer data belongs in it. "Kopieren" puts the same facts into
+the clipboard, in case the prefilling got lost. "Log-Ordner öffnen" opens the folder with the log files, to attach one
+by hand. The app sends nothing itself. The SYS-001 dialog offers "Fehler melden…" too.
 
 ## Restore points
 
@@ -394,7 +400,7 @@ start, then every 4 hours, and on **"Jetzt prüfen"**. The check never opens a w
 
 | Code | Meaning | What to do |
 |---|---|---|
-| SYS-001 | Unexpected technical error (dialog) | Report it with the log file from `<AppData>/logs` |
+| SYS-001 | Unexpected technical error (dialog) | Report it with "Fehler melden…" in the dialog if offered, or with the log file from `<AppData>/logs` |
 | SYS-005 | Shared folder not reachable | Keep working; check network / sync client |
 | SYS-006 | Sync failed for another reason (e.g. no write permission) | Check folder permissions; the app keeps retrying |
 | SYS-007 | A damaged file was replaced by a verified copy | Nothing; the damaged file stays as `.corrupt-…` |

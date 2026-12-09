@@ -921,6 +921,37 @@ would conflict over the whole list. A unit below the event is merged by the exis
 **Consequence:** An event with a saved register no longer opens on 1.1, and no workstation at the same folder may run
 1.0.x (it drops `requires`). The patch notes of 1.2.0 say so.
 
+## Feedback through a Jira Service Management portal (KARV-139)
+
+**Decision:** Suggestions and errors are reported through a form in a Jira Service Management customer portal. The app
+only opens its address in the browser (`DesktopOps.browse`), prefilled with version, system and computer name where
+the portal takes them from the address, and shows the same facts for copying. The two addresses are templates in the
+system properties `karten.meldung.vorschlag` and `karten.meldung.fehler`, set by the package (`conveyor.conf`); without
+them the app offers nothing. Entry points: *Einstellungen → Info und Updates* and the SYS-001 dialog.
+
+**Why:**
+- No credentials in the app: the repository is public, and a token or mail password in the code or package would be
+  readable by everyone. The portal accepts reports without an account (an e-mail address is enough), and reports land
+  in Jira, not in public.
+- GitHub issues were considered: prefilling is documented, but every report needs a GitHub account and is public,
+  and getting them into Jira needs an automation of its own.
+- Mail was considered: `mailto:` needs a configured mail client at the box office; sending from the app (SMTP) needs
+  credentials per installation. Mail sending is planned with 1.5 (waiting list) and was not pulled forward for this.
+- A file in the shared folder works offline but has to be collected by hand and reaches every workstation.
+- The address belongs to the package, not to the code (no ECV-specific addresses in code) and not to a setting per
+  workstation: another club builds its own package with its own portal.
+
+**Consequences:**
+- Template rules: placeholders only in the query part, the rest already encoded, `https` with a host. An invalid
+  template hides its button and logs the property and the reason once per run, never its value. The check never
+  throws, because the SYS-001 dialog asks it.
+- The text of an exception from the SYS-001 dialog goes only into the facts to copy, never into an address: the
+  person sees what they pass on.
+- Logs are not uploaded; "Log-Ordner öffnen" opens the folder as the Explorer sees it. In the MSIX package that is the
+  redirected `…\Packages\<family>\LocalCache\Local\…` when the first log file lies there (`LogFolder`).
+- The entries in `conveyor.conf` come with a follow-up ticket once the portal is set up; until then the shipped app
+  looks as before.
+
 ## OpenPDF 1.3.x
 
 The PDF export uses OpenPDF 1.3.43 on purpose: from 2.x on, ICU4J (~15 MB) is a mandatory dependency, and the

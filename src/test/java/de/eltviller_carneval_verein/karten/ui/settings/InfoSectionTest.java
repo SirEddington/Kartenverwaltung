@@ -18,6 +18,7 @@ import java.util.function.Supplier;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
+import de.eltviller_carneval_verein.karten.ui.shared.FeedbackTexts;
 import de.eltviller_carneval_verein.karten.ui.shared.UpdateTexts;
 import de.eltviller_carneval_verein.karten.update.AppVersion;
 import de.eltviller_carneval_verein.karten.update.FolderOffer;
@@ -91,8 +92,11 @@ class InfoSectionTest {
 		}, () -> calls.add("patchnotes"), text -> calls.add("error " + text));
 		return onFx(() -> InfoSection.build(version, inst, state, folder, () -> OWN_ID, () -> calls.add("check"),
 				a -> calls.add("update " + a.neu().version().display()),
-				o -> calls.add("folder " + o.version().display()), () -> calls.add("browser"), actions));
+				o -> calls.add("folder " + o.version().display()), () -> calls.add("browser"), actions, feedback));
 	}
+
+	/** Die Aktion „Vorschlag oder Fehler melden…“ (KARV-139); leer heißt: kein Formular eingestellt. */
+	private Optional<Runnable> feedback = Optional.empty();
 
 	private static final String OWN_ID = "aaaa1111";
 	private static final AppVersion V3 = AppVersion.parse("1.1.0", "3").orElseThrow();
@@ -392,6 +396,25 @@ class InfoSectionTest {
 			return null;
 		});
 		assertEquals(List.of("patchnotes"), calls);
+	}
+
+	@Test
+	void feedbackRowOnlyWhenAFormIsConfigured() throws Exception {
+		SettingsSection without = windowsPackage();
+		assertNull(find(without, "feedback-open"));
+		assertFalse(without.rows().stream().anyMatch(row -> FeedbackTexts.ROW.equals(row.label())));
+
+		feedback = Optional.of(() -> calls.add("feedback"));
+		SettingsSection with = windowsPackage();
+		assertTrue(shown(with, "feedback-open"));
+		assertEquals(FeedbackTexts.OPEN, ((Button) find(with, "feedback-open")).getText());
+		List<String> labels = with.rows().stream().map(SettingRow::label).toList();
+		assertEquals(labels.indexOf(UpdateTexts.PATCH_NOTES_ROW) + 1, labels.indexOf(FeedbackTexts.ROW));
+		onFx(() -> {
+			((Button) find(with, "feedback-open")).fire();
+			return null;
+		});
+		assertEquals(List.of("feedback"), calls);
 	}
 
 	@Test
