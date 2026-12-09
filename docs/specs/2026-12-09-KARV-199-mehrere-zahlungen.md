@@ -31,7 +31,8 @@ wenn die Summe ihrer Zahlungen ihren Preis deckt. Kassenabgleich und Statistik r
 - Der schnelle Weg über die Spalte Zahlungsart in den Tabellen bleibt.
 - Zahlungen, die zwei Rechner gleichzeitig an derselben Buchung anlegen, bleiben beide erhalten.
 - Ein Bestand aus v1.1 wird gelesen und zeigt dieselben Summen wie vorher, ohne dass beim Laden etwas geschrieben wird.
-- Sobald ein Event eine Buchung mit Zahlungsliste hat, sperrt es sich für Rechner mit v1.1 (gemeinsamer Umstieg).
+- Sobald ein Rechner mit 1.2 in einem Event etwas speichert, sperrt es sich für Rechner mit v1.1 (gemeinsamer
+  Umstieg; Begründung unter „Sperre für v1.1“).
 
 **Nicht-Ziele:**
 
@@ -42,6 +43,9 @@ wenn die Summe ihrer Zahlungen ihren Preis deckt. Kassenabgleich und Statistik r
 - Ein Einkauf als Klammer über mehrere Buchungen (KARV-226, Idee für ein späteres Release).
 - Teilzahlungen als eigener Ablauf (Anzahlung, Rest später). Sie sind möglich, weil die Liste sie zulässt, bekommen
   aber keine eigene Oberfläche.
+- Die Zahlungsart mehrerer gewählter Sitze auf einmal ändern oder auf „Offen“ setzen, wie es heute der Dialog über
+  `SeatBulkEdit` kann. Mit mehreren Zahlungen je Buchung ist nicht eindeutig, welche Zahlung gemeint ist; das geht
+  künftig je Sitz (Dialog oder Spalte „Zahlungsart“). Die Patchnotes nennen das unter „Geändert“.
 
 **Anti-Ziele:**
 
@@ -58,7 +62,8 @@ wenn die Summe ihrer Zahlungen ihren Preis deckt. Kassenabgleich und Statistik r
   abgeleiteten Felder, Enum-Werte werden nie entfernt, eine neue Bedeutung für Geld braucht `requires`.
 - Version 1.2 darf den gemeinsamen Umstieg aller Rechner eines gemeinsamen Ordners verlangen
   (`.github/CONTRIBUTING.md`, „Versionen“); die Patchnotes sagen es.
-- Schichtregeln aus `docs/structure.md`: Modell ohne JavaFX, Regeln für Konflikte in `repository/` ohne Modell.
+- Schichtregeln aus `docs/structure.md`: Modell ohne Oberfläche (Properties aus `javafx.beans` wie in `Booking`
+  erlaubt), Regeln für Konflikte in `repository/` ohne Modell.
 - Code, Meldungen und Spec deutsch; die beschreibende Dokumentation unter `docs/` englisch.
 
 ## Ausgangslage
@@ -77,7 +82,7 @@ Geprüft am 09.12.2026 auf `release/1.2.0`, Stand `3a8c184` (KARV-144 gemergt).
 4. `Booking.getPaidCents()` liefert für eine bezahlte Buchung `paidAmount`, bei einem älteren Stand ohne Betrag den
    geltenden Preis, sonst `null` (Zeile 296–304).
 5. `hasData()` zählt einen Zahlstatus ungleich `NONE` als Daten (Zeile 352–356); `copyFrom` kopiert die drei Felder
-   (Zeile 421–445); `clearCustomerData` setzt sie zurück und vergibt eine neue Kennung (Zeile 449–466).
+   (Zeile 421–442); `clearCustomerData` setzt sie zurück und vergibt eine neue Kennung (Zeile 449–464).
 6. `SaleDates.change` setzt beim Wechsel auf bezahlt Bezahldatum und gezahlten Betrag (geltender Preis) und löscht
    den Betrag, wenn die Buchung danach offen ist; ändert sich der Preis einer bezahlten Buchung ohne Betrag, hält es
    den bisherigen Preis fest (`SaleDates`, Zeile 40–70).
@@ -139,7 +144,7 @@ Geprüft am 09.12.2026 auf `release/1.2.0`, Stand `3a8c184` (KARV-144 gemergt).
 **Folgetickets mit Bezug**
 
 21. KARV-145/KARV-160 sehen bisher eine Kasse an der Buchung vor; nach diesem Spec hängt sie an der Zahlung.
-22. KARV-140 verschiebt Buchungen samt allen Feldern (`copyFrom`); KARV-200 braucht die Zahlung als Ausgleich.
+22. KARV-140 verschiebt dieselbe Buchung samt allen Feldern (`BookingMove`, `takeSnapshot`, Zeile 259–262); KARV-200 braucht die Zahlung als Ausgleich.
 23. Das Spec zu KARV-144 vermerkt für KARV-199/KARV-145, dass das Wiederherstellen Buchungen samt Zahlungen entfernt
     (Abschnitt „Für die Folgetickets vermerkt“).
 
@@ -186,9 +191,15 @@ Geprüft am 09.12.2026 auf `release/1.2.0`, Stand `3a8c184` (KARV-144 gemergt).
   offen.
 - *Nur `requires` an jeder Buchung mit Liste:* schließt beide Lücken, aber v1.1 sähe die gesperrten Buchungen grau und
   rechnete Kassenabgleich und Statistik ohne sie, also falsch (derselbe Grund wie in KARV-144).
-- *Beides.* **Gewählt** (Entscheidung des Autors, zur Prüfung): Der Kopf sperrt das Event als Ganzes; `requires` an
-  der Buchung schützt die einzelne Buchung in den Lücken, bis der Kopf das Merkmal trägt. Das Speichern wird nie
-  abgelehnt, nur weil der Kopf gerade nicht geschrieben werden kann (der Verkauf an der Kasse geht vor).
+- *Beides, und zwar für alles, was 1.2 schreibt.* **Gewählt** (Entscheidung des Autors, zur Prüfung): Der Kopf
+  sperrt das Event als Ganzes; `requires` an der Buchung schützt die einzelne Buchung in den Lücken, bis der Kopf das
+  Merkmal trägt. Das Speichern wird nie abgelehnt, nur weil der Kopf gerade nicht geschrieben werden kann (der Verkauf
+  an der Kasse geht vor).
+  Beides gilt nicht nur für Buchungen mit Zahlungen, sondern für jede Buchung, die 1.2 schreibt, und für jedes Event,
+  in dem 1.2 etwas schreibt. Grund (Prüfrunde 7): 1.2 schreibt auch eine Buchung ohne Zahlung ohne
+  `"paymentStatus":"NONE"`. v1.1 hält ein fehlendes Feld und `"NONE"` für verschieden, sähe also die Gruppe „Zahlung“
+  als geändert und könnte bei einem Konflikt eine eigene Barzahlung hinter „Deren“ in den Vermerk schieben. Kein
+  Inhalt, den 1.2 geschrieben hat, darf deshalb von v1.1 zusammengeführt werden.
 
 ## Entwurf
 
@@ -205,13 +216,17 @@ Geprüft am 09.12.2026 auf `release/1.2.0`, Stand `3a8c184` (KARV-144 gemergt).
   geltenden Preis.
 - **Offen:** Preis minus gezahlt (`getEffectivePrice()` minus gezahlt). Positiv: es fehlt etwas; negativ: es ist zu
   erstatten.
-- **Freikarte:** reserviert (Nachname), Preis 0, keine Zahlung.
+- **Freikarte:** reserviert (Nachname), geltender Preis 0, keine Zahlung. Das gilt auch, wenn der Preis 0 aus dem
+  Standardpreis der Vorstellung kommt: Vorstellungen und ihr Standardpreis werden festgelegt, bevor verkauft wird,
+  und eine Vorstellung mit Standardpreis 0 € hat zunächst nur Freikarten (Maintainer, 09.12.2026). Was mit solchen
+  Buchungen geschieht, wenn der Standardpreis später geändert wird, regelt KARV-225.
 
 ### Modell
 
 1. Neue Klasse `model/Payment` mit `id` (Text, nicht leer), `amount` (`Integer`, Cent, `null` = Zahlung ohne Betrag), `method` (`PaymentStatus`, nie
    `NONE`), `date` (`LocalDate`, darf `null` sein), dazu `UnknownFields` wie jede Modellklasse (damit KARV-145 die
-   Kasse ergänzen kann und spätere Felder erhalten bleiben). `copy()` für eine tiefe Kopie. Kein JavaFX.
+   Kasse ergänzen kann und spätere Felder erhalten bleiben). `copy()` für eine tiefe Kopie; `equals`/`hashCode` nach
+   Wert (für `TicketEdits.Values` und Vergleiche). Keine Oberflächenklassen.
 2. `Booking` bekommt `List<Payment> payments` (gespeichert als `payments`, leer = fehlt im JSON). Die drei alten
    Felder werden nicht mehr geschrieben (siehe „Speicherung“).
 3. Abgeleitet, nicht gespeichert (`@JsonIgnore`):
@@ -256,9 +271,10 @@ Gilt im Dialog bei mehr als einem gewählten Sitz.
 
 1. Die Kasse trägt eine oder mehrere neue Zahlungen ein (Art, Betrag, Datum). Beträge müssen positiv sein; eine
    Erstattung geht nur im Dialog eines einzelnen Sitzes.
-2. Beim Anwenden werden die Buchungen mit offenem Rest > 0 in Platzreihenfolge sortiert (`BookingMove.SEAT_ORDER` über
-   den Sitz; Buchungen ohne Platz danach, nach Kennung). Die Offen-Beträge werden mit dem Preis gerechnet, den der
-   Dialog im selben Schritt setzt.
+2. Beim Anwenden werden die Buchungen mit offenem Rest > 0 sortiert: zuerst die mit Sitz (`seatId` gesetzt) nach
+   `Booking.PLACE_ORDER`, bei gleichem Platz nach Kennung; danach die ohne Sitz nach Kennung. (`PLACE_ORDER` allein
+   stellte Buchungen ohne Platz nach vorn; die Bestuhlung wird nicht gebraucht.) Die Offen-Beträge werden mit dem
+   Preis gerechnet, den der Dialog im selben Schritt setzt.
 3. Die Zahlungen werden in der Reihenfolge der Tabelle verteilt: Jede füllt die Reste der Buchungen der Reihe nach;
    reicht sie für eine Buchung nicht, bekommt diese den Teil, und die nächste Zahlung setzt dort fort. Eine Buchung
    kann so mehrere Zahlungen bekommen; jede Teilzahlung ist eine eigene Zahlung mit eigener Kennung und dem Datum der
@@ -278,17 +294,25 @@ Gilt im Dialog bei mehr als einem gewählten Sitz.
   Zeile; darunter „Zahlung hinzufügen“ und rechts der Stand.
 - **Ein Sitz:** Die Tabelle zeigt die Zahlungen der Buchung, alle bearbeitbar. „Zahlung hinzufügen“ legt eine Zeile
   mit Art Bar, heutigem Datum und dem offenen Rest an (bei offen ≤ 0 mit leerem Betrag). Der Stand rechts lautet
-  „bezahlt“, „Freikarte“, „noch X offen“ oder „X zu erstatten“ und folgt Preis und Tabelle beim Tippen. Eine Zahlung
+  mit den Texten der Spalte „Stand“ („Frei“, „Reserviert“ ohne Zahlung, „Noch X offen“, „X zu erstatten“, „Bezahlt“,
+  „Freikarte“) und folgt Preis und Tabelle beim Tippen. Eine Zahlung
   ohne Betrag rechnet dabei schon mit dem bisherigen Preis, sobald der Preis im Dialog geändert wird (dieselbe Regel
-  wie beim Anwenden, Modell 6). Dieselbe Regel gilt, wenn „Meinen Wert übernehmen“ die Gruppe „Preis“ setzt.
+  wie beim Anwenden, Modell 6). Dieselbe Regel gilt, wenn „Meinen Wert übernehmen“ die Gruppe „Preis“ setzt; dieser
+  Weg läuft nicht über `SaleDates`, sondern über `StoreEventRepository.applyGroup`/`applyFields`, und dort wird die
+  Regel angewendet.
 - **Mehrere Sitze:** Über der Tabelle „bezahlt X € von Y €“ für die Auswahl (Summe gezahlt und Summe der Preise).
+  Anzeige und Vorschlag rechnen wie das Anwenden schon mit einem im Dialog geänderten Preis.
   Die Tabelle beginnt leer und nimmt nur neue Zahlungen auf (siehe „Gemeinsam bezahlen“). „Zahlung hinzufügen“
   schlägt als Betrag die Summe der offenen Reste über 0 der Auswahl vor (zu erstattende Beträge werden nicht
   gegengerechnet), abzüglich der schon eingetragenen neuen Zahlungen
-  (bei 0 oder weniger leer). Vorhandene Zahlungen einzelner Sitze ändert man im Dialog des einzelnen Sitzes.
-- Eine neue oder geänderte Zahlung braucht einen Betrag ungleich 0; sonst zeigt die Zeile den Fehler wie andere
+  (bei 0 oder weniger leer). Vorhandene Zahlungen einzelner Sitze ändert man im Dialog des einzelnen Sitzes. Der
+  Betrag einer gemeinsamen Zahlung ist nicht an die Grenze eines Kartenpreises (`MAX_PRICE_CENTS`) gebunden; seine
+  Obergrenze ist die Summe der offenen Reste. Die Teilbeträge nach der Verteilung liegen ohnehin unter jedem Preis.
+- Eine neue Zahlung und eine Zahlung, deren Betrag geändert wird, braucht einen Betrag ungleich 0 (Art und Datum
+  einer Zahlung über 0 € aus dem Bestand lassen sich ändern); sonst zeigt die Zeile den Fehler wie andere
   abgelehnte Eingaben (`InputFeedback`), und „Anwenden“ übernimmt nichts. Eine Zahlung über 0 € oder ohne Betrag aus
-  dem Bestand bleibt, solange sie nicht bearbeitet wird; eine Zahlung ohne Betrag zeigt den geltenden Preis.
+  dem Bestand bleibt, solange ihr Betrag nicht geändert wird; eine Zahlung ohne Betrag zeigt den geltenden Preis und
+  bleibt ohne Betrag, wenn nur Art oder Datum geändert werden.
 - Ohne Bearbeitungsmodus ist der Block gesperrt wie heute die übrigen Felder.
 - Später (KARV-145) kommt eine Spalte Kasse dazu.
 
@@ -299,28 +323,40 @@ Gilt im Dialog bei mehr als einem gewählten Sitz.
   „ + “ verbunden. Bearbeiten (Combo mit Offen, Bar, Karte, Überweisung):
   - Offen gewählt: alle Zahlungen entfernen; bei mehr als einer Zahlung vorher Rückfrage („Alle n Zahlungen von …
     entfernen?“).
-  - Eine Art gewählt, keine Zahlung: `payRest`.
-  - Eine Art gewählt, genau eine Zahlung: deren Art ändern.
-  - Mehr als eine Zahlung: Die Zelle ist nicht bearbeitbar; Tooltip „Mehrere Zahlungen: in den Sitzdetails ändern“.
+  - Eine Art gewählt, keine Zahlung: `payRest`. Ist offen 0 (Freikarte, oder freier Sitz zu 0 €), geschieht nichts;
+    die Tabelle meldet „Nichts zu bezahlen“.
+  - Eine Art gewählt, genau eine Zahlung und offen = 0: deren Art ändern (Fehlgriff korrigieren, so wie heute).
+  - Eine Art gewählt, genau eine Zahlung und noch etwas offen: `payRest` mit der gewählten Art; die vorhandene Zahlung
+    bleibt unverändert. Die Kasse erfasst so den Rest, ohne die erste Zahlung umzubuchen (Beispiel: Karte 15 €,
+    Preis 18 €, „Bar“ gewählt → Karte 15 € und Bar 3 €). Das verfeinert die Entscheidung vom 02.12.2026 („bei genau
+    einer Zahlung ändert ein Wechsel deren Art“), die einen voll bezahlten Sitz vor Augen hatte (Entscheidung des
+    Autors, zur Prüfung).
+  - Genau eine Zahlung und etwas zu erstatten, oder mehr als eine Zahlung: Die Zelle bleibt bearbeitbar, die Auswahl
+    bietet aber nur „Offen“ an (alle Zahlungen entfernen, bei mehr als einer mit Rückfrage); Tooltip „Arten in den
+    Sitzdetails ändern“.
+  - Den Rest mit derselben Art zu erfassen, die die einzige Zahlung schon hat (Karte 15 €, Preis 18 €, wieder
+    „Karte“), geht nur im Dialog: Die Auswahl derselben Art löst keine Änderung aus.
 - „Bezahlt (€)“ zeigt die Summe (leer ohne Zahlung); bearbeitbar nur bei genau einer Zahlung (ändert deren Betrag).
+  Leer oder 0 wird abgelehnt wie im Dialog (`InputFeedback`); ein negativer Betrag ist erlaubt (Erstattung).
 - „Bezahlt am“ zeigt das späteste Datum; bearbeitbar nur bei genau einer Zahlung.
-- Neue Spalte „Stand“ (gruppier- und sortierbar wie die übrigen, KARV-193): „Frei“, „Reserviert“, „Noch X offen“,
-  „X zu erstatten“, „Bezahlt“, „Freikarte“. Ob sie standardmäßig sichtbar ist, entscheidet der Umsetzer.
-- Die Mehrfachauswahl in der Tabelle wendet die Zahlungsart je Buchung nach denselben Regeln an. Buchungen mit
-  mehreren Zahlungen bleiben bei einer Art unverändert; danach meldet die Tabelle, wie viele übersprungen wurden. Bei
-  „Offen“ fragt sie einmal für alle, sobald eine der Buchungen mehr als eine Zahlung hat.
+- Neue Spalte „Stand“, nur in der Kartentabelle (gruppier- und sortierbar wie die übrigen, KARV-193): „Frei“,
+  „Reserviert“ (keine Zahlung), „Noch X offen“ (mindestens eine Zahlung), „X zu erstatten“, „Bezahlt“, „Freikarte“.
+  Ob sie standardmäßig sichtbar ist, entscheidet der Umsetzer. Der Stand im Dialog nutzt dieselben Texte.
+- Eine Zelle ändert wie heute genau eine Buchung (`TicketTableController.commit`, `EventEditController`); eine
+  Bearbeitung mehrerer Zeilen auf einmal gibt es in den Tabellen nicht und kommt nicht dazu. Mehrere Sitze bezahlt
+  man über den Dialog „Ausgewählte Sitze verkaufen…“.
 - Gruppieren und Sortieren nach „Zahlungsart“ (heute `natural(PaymentStatus.class)`, `TicketColumn` Zeile 42) gehen
   nach dem angezeigten Text.
 
 **Saalansicht:** keine Änderung außer der neuen Bedeutung von `getStatus()`. Die Legende „Reserviert“ steht künftig
 auch für teilweise bezahlt und Erstattung offen; ob ihr Text sich ändert, entscheidet die Umsetzung. `BookingTree`
-zeigt den Text der Spalte „Zahlungsart“.
+zeigt den Text der Spalte „Stand“, bei Zahlungen mit den Arten dahinter („Bezahlt (Bar + Karte)“, „Reserviert“).
 
 **Konfliktdialog** (`ConflictList`): Zahlungen werden lesbar gezeigt („Bar 15,00 € am 14.12.2026“, ohne Betrag
 „Bar, Preis der Buchung, am …“), je Zahlung eine Zeile.
 
-**Weitere Stellen, die die alten Felder lesen:** `TicketEdits.Values` (Zeile 33–39) vergleicht künftig die Liste,
-damit eine reine Zahlungsänderung als „selbst geändert“ gilt; `Booking.dataLabels` (Zeile 376) nennt „Zahlung“, wenn
+**Weitere Stellen, die die alten Felder lesen:** `TicketEdits.Values` (Zeile 33–39) vergleicht künftig eine tiefe
+Kopie der Liste, damit eine reine Zahlungsänderung als „selbst geändert“ gilt; `Booking.dataLabels` (Zeile 376) nennt „Zahlung“, wenn
 die Liste nicht leer ist.
 
 ### Rechnungen
@@ -328,11 +364,15 @@ die Liste nicht leer ist.
 - `BookingTotals.of`: `paid` zählt Buchungen mit `isPaid()` (neue Definition). `revenueCents` ist die Summe aller
   Zahlungen aller Buchungen, auch teilweise bezahlter (das Geld ist eingenommen).
 - `paidCents(bookings, method)`: Summe der Beträge aller Zahlungen dieser Art, unabhängig davon, ob die Buchung
-  bezahlt ist; Erstattungen mindern sie. `paidCount(bookings, method)`: Anzahl der Zahlungen dieser Art mit einem
-  Betrag ≥ 0 (eine Zahlung ohne Betrag und eine über 0 € aus dem Bestand zählen mit, wie in v1.1 die Buchung;
-  Erstattungen zählen nicht).
-- Kassenabgleich und sein Export: Soll und Anzahl je Zahlungsart wie oben. Die Spalte „Anzahl“ zählt damit Zahlungen,
-  nicht Sitze; die Zeile „Anzahl Sitze (bezahlt / reserviert / gesamt)“ bleibt bei Sitzen.
+  bezahlt ist; Erstattungen mindern sie. `paidCount(bookings, method)`: Anzahl der **Buchungen** mit mindestens einer
+  Zahlung dieser Art, deren Betrag ≥ 0 ist oder die die umgewandelte Zahlung `"v1"` ist (so zählt jede Buchung aus
+  v1.1 wie bisher einmal, auch mit einem negativen `paidAmount`). Eine Buchung, die nur eine Erstattung dieser Art
+  hat, zählt dort nicht.
+- Kassenabgleich (`CashReconciliationView.fxml`, Spalte „Anzahl Karten“), sein Export (CSV „Anzahl“) und das PDF:
+  Soll und Anzahl Karten je Zahlungsart wie oben. Die Spalte bleibt „Anzahl Karten“. Eine Karte, die bar und mit
+  Karte bezahlt wurde, zählt in beiden Zeilen. Die Zeile „Gesamt“ zählt deshalb nicht die Summe der Zeilen, sondern
+  die Buchungen mit mindestens einer gezählten Zahlung, jede einmal; ohne geteilte Zahlungen ist das dieselbe Zahl
+  wie heute. Die Patchnotes nennen das unter „Geändert“.
 - Hinweis in der Rückfrage zum Storno und zum Löschen des Namens (`CancelAction.paymentHint`, heute über
   `totals.paid()` und `revenueCents()`): Er erscheint, sobald eine der Buchungen mindestens eine Zahlung hat, nennt die
   Zahl der Buchungen mit Zahlungen und die Summe ihrer Zahlungen („Davon 2 mit Zahlungen (zusammen 45,00 €) … – an
@@ -357,6 +397,13 @@ Beide sind gewollt; die Patchnotes nennen sie.
 Eine Karte zu 0 €, die in v1.1 auf eine Zahlart gesetzt wurde, bleibt rot und behält ihre Zahlung über 0 €, damit die
 Anzahl je Zahlungsart im Kassenabgleich gleich bleibt.
 
+Mit der neuen Bedeutung von „bezahlt“ ändern sich für unveränderten Bestand auch die Prüfregeln: `SEA-004` (abgeholt,
+nicht bezahlt) erscheint neu bei abgeholten Buchungen des ersten Falls und entfällt bei abgeholten Freikarten des
+zweiten; `SEA-013` wird nicht mehr ausgegeben.
+
+Kundenanzeige (`SelectionSummary`) und Auswahlhinweis (`SelectionHint`) zeigen wie heute den Preis der Karten, auch
+bei teilweise bezahlten Sitzen; den offenen Rest zeigen Tabelle und Dialog.
+
 ### Speicherung
 
 **Format**
@@ -373,32 +420,54 @@ Anzahl je Zahlungsart im Kassenabgleich gleich bleibt.
   aus älteren Daten gelesen) und dürfen nicht wiederverwendet werden; `JsonKeysTest` und die Liste in
   `docs/decisions.md` werden angepasst.
 - `amount` fehlt bei einer Zahlung ohne Betrag.
-- `ContentRules`: Die bisherige Regel bleibt: Ein unbekannter `paymentStatus` sperrt die Einheit (alte Felder, die
-  umgewandelt würden; `FormatSamplesTest.futureSampleKeepsFieldsAndLocksExactly`). Neu dazu: Die Bauform der Liste ist strikt, damit kein Rückfall eine Zahlung still verliert oder falsch
+- `ContentRules`: Die bisherige Regel bleibt: Ein unbekannter `paymentStatus` sperrt die Einheit, auch wenn daneben
+  eine gültige Liste steht (die Prüfung läuft wie heute auf dem rohen Inhalt;
+  `FormatSamplesTest.futureSampleKeepsFieldsAndLocksExactly`). Neu dazu: Die Bauform der Liste ist strikt, damit kein Rückfall eine Zahlung still verliert oder falsch
   liest. Gesperrt wird die Buchungs-Einheit (SYS-009), wenn `payments` vorhanden, nicht `null` und kein Array ist;
   ein Eintrag kein Objekt ist; `id` fehlt, kein Text oder leer ist oder in der Liste doppelt vorkommt; `amount`
-  vorhanden, nicht `null` und keine ganze Zahl ist; `method` kein Text aus `CASH`, `CARD`, `TRANSFER` ist (auch
-  `NONE`, eine Zahl, `null` oder fehlend). `STRICT_FIELDS`, die Javadoc und der Fingerabdruck (`rulesId`, Fassung
+  vorhanden, nicht `null` und keine ganze Zahl im Bereich von `int` ist; `date` vorhanden, nicht `null` und kein
+  Datum im Format `JJJJ-MM-TT` ist; `method` kein Name eines Werts von `PaymentStatus` außer
+  `NONE` ist (heute `CASH`, `CARD`, `TRANSFER`; abgeleitet aus `PaymentStatus.values()` wie die bestehende Regel, also
+  auch `NONE`, eine Zahl, `null` oder fehlend sperren). `STRICT_FIELDS`, die Javadoc und der Fingerabdruck (`rulesId`, Fassung
   `gate-2`) werden angepasst.
 - `FormatGuardTest`: `Payment` kommt zu den gespeicherten Klassen; `PaymentStatus` behält alle vier Werte.
 
 **Lesen des Bestands (v1.1 und älter)**
 
-- Hat eine Buchung keine `payments` und einen Zahlstatus ungleich `NONE`, wird daraus genau eine Zahlung: Art =
-  `paymentStatus`, Betrag = `paidAmount` (fehlt er, eine Zahlung ohne Betrag), Datum = `paymentDate`. Die drei alten
-  Felder fallen dabei weg. Zahlstatus `NONE` oder fehlend: keine Zahlung; ein dennoch gesetztes `paidAmount` oder
-  `paymentDate` fällt weg (heute schon bedeutungslos).
+- Hat eine Buchung keine `payments` (fehlend, `null` oder `[]` gelten gleich) und einen Zahlstatus ungleich `NONE`, wird daraus genau eine Zahlung: Art =
+  `paymentStatus`, Betrag = `paidAmount` (fehlt er oder ist er `null`, wie in allen Beispieldaten: eine Zahlung ohne
+  Betrag), Datum = `paymentDate`. Ein `payments` mit `null` oder `[]` entfernt die Umwandlung (fehlend). Zahlstatus
+  `NONE` oder fehlend: keine Zahlung. **In jedem Fall** entfernt die Umwandlung alle drei alten Schlüssel, auch
+  `"paymentStatus":"NONE"`, das v1.1 an jede Buchung mit Daten schreibt. Sie kommen zusätzlich in die Liste der
+  verbrannten Namen in `@JsonIgnoreProperties` von `Booking` (wie bei `Seat`, `JsonKeysTest.BURNED`), damit sie nie
+  in `UnknownFields` landen (sonst wäre `hasData()` über `unknown.hasValues()` wahr).
 - **Die Kennung dieser Zahlung ist fest:** `"v1"`. Zwei Rechner, die dieselbe alte Buchung umwandeln und dann je eine
   Zahlung hinzufügen, haben so dieselbe erste Zahlung; das Zusammenführen verdoppelt sie nicht.
 - **Die Umwandlung ist eine reine Umformung des JSON** und braucht weder Modell noch Preis der Vorstellung. Es gibt sie
   genau einmal (in `repository/`, Name der Umsetzung überlassen), und jede Stelle, die den Inhalt einer Buchung liest,
   vergleicht oder zusammenführt, wendet sie vorher an:
   - das Lesen ins Modell (`UnitMapper.readUnit` und jeder andere Weg über `treeToValue`, auch
-    `StoreEventRepository.applyFields`/`applyGroup`/`restoreFields`);
-  - der Vergleich, ob eine Einheit geschrieben werden muss (`UnitMapper.comparable`/`sameAsModel`);
-  - das Zusammenführen (`BookingPolicy`, auf Basis, „Meine“ und „Deren“, bevor `FieldMerge` vergleicht) und die
-    Umzugsregeln, die Buchungsinhalte vergleichen;
+    `StoreEventRepository.applyFields`/`applyGroup`/`restoreFields` und `readBooking`, das beim „Wiederherstellen“
+    im Konfliktdialog eine weichende, möglicherweise alte Version liest). Die Liste der Wege steht in
+    `ArchitectureGuardTest.KNOWN`; `rebuild`, `StateRestorer.restore`, `LiveUpdates.rebase` und
+    `LiveValidator.issuesBefore` lesen nur eigene Bytes von 1.2, die Umwandlung schadet dort aber nicht;
+  - der Vergleich, ob eine Einheit geschrieben werden muss (`UnitMapper.comparable`/`sameAsModel`), und der Vergleich,
+    ob eine Einheit lokal geändert ist (`StoreEventRepository.localChanges`). Beide übergehen `requires` an der Buchung,
+    wie `docs/decisions.md` es für den Kopf festhält („Comparisons for 'changed locally' ignore `requires` on the
+    head“);
+  - das Zusammenführen und die Umzugsregeln, siehe „Normalform in den Strategien“;
   - die Ausschnitte gespeicherter Konfliktvermerke (siehe „Zusammenführen“).
+- **Normalform in den Strategien:** Für die Konfliktstrategien der Buchungen ist die Umwandlung Teil einer
+  Normalform: umwandeln, ein erfülltes `requires` entfernen, innerhalb jeder Zahlung fehlende und `null`-Felder
+  gleich darstellen. Sie sortiert die Liste nicht: Die Reihenfolge entsteht durch Anhängen und Zusammenführen (siehe
+  dort); zwei Listen mit denselben Zahlungen in anderer Reihenfolge gelten als verschieden, was höchstens eine
+  zusätzliche Zusammenführung ohne Konflikt kostet. Die Normalform wird auf **jeden** Buchungsinhalt angewendet, den eine Strategie sieht, und zwar
+  einmal beim Eintritt (über den `ConflictInput` der Buchungs-Einheiten): Basis, „Meine“, „Deren“, die Stände der
+  Kette (`withBaseFromChain`), der Strecke, der Umzugsspur (`moves`, `trail`) und der Geschwister-Einheiten. Damit
+  vergleichen auch `BookingFate.cancelled` (`sameContent`, `sameExceptPlace`), `BookingPolicy.parkedUnchanged`,
+  `contentChange`, `transfer` und `PolicyRules.sameContent` gleiche Inhalte als gleich, auch wenn ein Stand von v1.1
+  und der andere von 1.2 stammt. `requires` entsteht erst an den Ausgaben (Ergebnis und Zusatz-Änderungen, siehe
+  „Sperre für v1.1“).
 - Beim Laden wird nichts geschrieben. Eine umgewandelte, sonst unveränderte Buchung ist für den Vergleich gleich ihrem
   gespeicherten Stand und wird nicht geschrieben. Geschrieben wird eine alte Buchung erst, wenn jemand sie ändert; dann
   im neuen Format mit `requires`. Der Event-Kopf bekommt sein Merkmal schon beim ersten Speichervorgang (siehe
@@ -415,39 +484,47 @@ Anzahl je Zahlungsart im Kassenabgleich gleich bleibt.
 
 **Sperre für v1.1**
 
-- Neues Merkmal `Requires.PAYMENTS = "payments"`, in `Requires.KNOWN`.
-- **An der Buchung:** Jede Buchungs-Einheit mit nicht leerer Liste trägt `requires: ["payments"]`, jede ohne Liste
-  trägt es nicht. Ein Rechner mit v1.1 sperrt so jede Buchung mit Liste für sich, auch wenn ihn der Kopf noch nicht
-  erreicht hat. Das Merkmal steht nicht im Modell (`UnknownFields` verwirft ein erfülltes `requires` schon heute); es
-  wird an **jeder** Stelle aus der Liste abgeleitet, die einen Buchungsinhalt in den Versionsspeicher schreibt:
+- Neues Merkmal `Requires.PAYMENTS = "payments"`, in `Requires.KNOWN`. Es heißt: Dieser Inhalt hat das Zahlungsformat
+  von 1.2 (Liste statt `paymentStatus`); auch eine Buchung ohne Zahlung hat es, weil ihr `"paymentStatus":"NONE"`
+  fehlt.
+- **An der Buchung:** Jede Buchungs-Einheit, die 1.2 schreibt, trägt `requires: ["payments"]`, mit und ohne Liste.
+  Ein Rechner mit v1.1 sperrt so jede von 1.2 geschriebene Buchung für sich, auch wenn ihn der Kopf noch nicht
+  erreicht hat, und führt keine Kette zusammen, deren Spitze sie ist. Unveränderte Buchungen aus v1.1 werden nicht neu
+  geschrieben und bleiben ohne Merkmal. Einzige Ausnahme: `SyncService.resetToLastReadable` schreibt den letzten
+  lesbaren Inhalt roh zurück; ist das ein Inhalt im Format von v1.1, bleibt er ohne `requires`. Das ist unschädlich,
+  weil der Inhalt dann vollständig im alten Format ist. Das Merkmal steht nicht im Modell (`UnknownFields` verwirft ein erfülltes
+  `requires` schon heute); es entsteht an **jeder** Stelle, die einen Buchungsinhalt in den Versionsspeicher schreibt:
   - im Speicherweg (`UnitMapper`), wobei der Vergleich, ob geschrieben werden muss, es auf beiden Seiten gleich
     behandelt;
   - in jeder Auflösung einer Buchungs-Einheit (`BookingPolicy`, `BookingFate`): im Ergebnis, in jeder Zusatz-Änderung
     (`extra`, auch geparkte Buchungen und Zusatz-Einheiten beim Doppelverkauf). Wie `EventHeadPolicy` am Kopf nimmt
-    die Strategie ein erfülltes `requires` vorher aus Basis, „Meine“ und „Deren“, damit es nicht als unbekanntes Feld
-    von einer Seite übernommen wird (`FieldMerge.withUnknownFields`); ein unbekanntes Merkmal bleibt stehen, und die
-    Auflösung wartet wie heute. `requires` wird nie per JSON von einer Einheit in eine andere kopiert
-    (`docs/decisions.md`, „Forward-compatible data format“).
-- **Am Event-Kopf:** Der Kopf trägt das Merkmal, sobald das Event im Modell eine Buchung mit mindestens einer Zahlung
-  hat; umgewandelte Zahlungen `"v1"` zählen mit. `HeadRequires.adjust` leitet es aus dem Modell ab, ohne
-  Buchungsinhalte des Versionsspeichers zu lesen. **Anders als bei `cashRegisters` wird der Kopf allein wegen
-  `payments` nicht geschrieben:** Das Merkmal kommt nur dazu, wenn der Speichervorgang ohnehin eine Einheit des Events
-  schreibt (den Kopf oder eine andere). Ein Speichern ohne Änderung schreibt also weiter nichts (`FormatSamplesTest`,
-  `docs/decisions.md`, „Release steps“). Es wird **nie
-  entfernt**: Ein Event, das einmal Zahlungen hatte, bleibt für v1.1 gesperrt (einfacher als die Regel für
-  `cashRegisters`; eine Rückkehr zu v1.1 ist nicht vorgesehen). Folge: Der erste Speichervorgang eines Rechners mit
-  1.2 in einem Event mit bezahlten Buchungen sperrt es für v1.1, auch wenn er keine Buchung ändert. Das ist der
-  gemeinsame Umstieg, den 1.2 ohnehin verlangt. Die Buchungen selbst werden dabei nicht neu geschrieben.
+    die Strategie ein erfülltes `requires` vorher aus jedem Stand, den sie sieht (Normalform, siehe „Lesen des
+    Bestands“), damit es weder als unbekanntes Feld von einer Seite übernommen wird (`FieldMerge.withUnknownFields`)
+    noch Vergleiche verfälscht; ein unbekanntes Merkmal bleibt stehen, und die Auflösung wartet wie heute.
+    `requires` wird nie per JSON von einer Einheit in eine andere kopiert (`docs/decisions.md`, „Forward-compatible
+    data format“).
+- **Am Event-Kopf:** Der Kopf bekommt das Merkmal beim ersten Speichervorgang eines Rechners mit 1.2, der für das
+  Event etwas schreibt (eine beliebige Einheit des Events, auch nur eine Löschung wie beim Storno), gleich ob das
+  Event Zahlungen hat. `HeadRequires.adjust` braucht dafür keine Buchungsinhalte. **Anders als bei `cashRegisters`
+  wird der Kopf allein wegen `payments` nicht geschrieben:** Ein Speichern ohne Änderung schreibt weiter nichts
+  (`FormatSamplesTest`, `docs/decisions.md`, „Release steps“). Das Merkmal wird **nie entfernt**. Folge: Ein Event,
+  in dem ein Rechner mit 1.2 etwas gespeichert hat, ist für v1.1 gesperrt. Das ist der gemeinsame Umstieg, den 1.2
+  ohnehin verlangt (wie KARV-144 für Events mit Kassen); die Buchungen selbst werden dabei nicht neu geschrieben.
 - Reihenfolge: Trägt der Kopf nach dem Speichervorgang irgendein Merkmal, steht er vor den übrigen Einheiten; ans
   Ende kommt er nur, wenn er ein Merkmal verliert und danach keines trägt (`HeadRequires.ordered`, heute nur für
-  `cashRegisters`). Ist der Kopf gesperrt oder wartet er, schreibt `HeadRequires` ihn wie heute nicht mit, und die
-  Buchungen werden trotzdem geschrieben.
-- **Verbleibende Lücke:** Bis ein Rechner mit 1.2 das Event wieder speichert, kann eine Buchung mit Liste unter einem
-  Kopf ohne Merkmal stehen: nach einem gesperrten oder wartenden Kopf, oder wenn eine Auflösung im Versionsspeicher
-  (ohne Speicherweg) die erste Liste des Events erzeugt. Ein Rechner mit v1.1 sieht diese Buchungen dann gesperrt
-  (grau, Hinweis `LockedBookingsNotice`) und rechnet Kassenabgleich und Statistik ohne sie; als unbezahlt zeigt er
-  sie nicht, und er kann sie nicht überschreiben. Das wird hingenommen: Jeder Speichervorgang eines Rechners mit 1.2
-  im Event schließt die Lücke, und im Betrieb speichert jede Kasse laufend.
+  `cashRegisters`). Wartet der Kopf oder ist seine Kette nur im Format gesperrt, schreibt `HeadRequires` ihn wie heute
+  nicht mit, und die Buchungen werden trotzdem geschrieben. Ist der Inhalt des Kopfs zu neu, scheitert das Speichern
+  wie heute ganz (`UnitMapper.requireWritableAncestors`, SYS-009).
+- **Verbleibende Lücke:** Bis ein Rechner mit 1.2 das Event wieder speichert, kann eine von 1.2 geschriebene Buchung
+  unter einem Kopf ohne Merkmal stehen: nach einem wartenden Kopf, oder wenn eine Auflösung im Versionsspeicher (ohne
+  Speicherweg) die erste Buchung des Events im neuen Format erzeugt; ebenso, solange der Kopf auf dem Weg durch den
+  gemeinsamen Ordner ist. Ein Rechner mit v1.1 sieht diese Buchungen dann gesperrt (grau, Hinweis
+  `LockedBookingsNotice`) und rechnet Kassenabgleich und Statistik ohne sie; als unbezahlt zeigt er sie nicht, und er
+  kann sie weder überschreiben noch zusammenführen. Das wird hingenommen: Jeder Speichervorgang eines Rechners mit
+  1.2 im Event schließt die Lücke, und im Betrieb speichert jede Kasse laufend.
+- Ändert ein Rechner mit v1.1 eine Buchung, die 1.2 gleichzeitig geschrieben hat, führt v1.1 seine verlorene Version
+  nicht zusammen (gesperrte Kette). Sie geht nicht verloren: Nach dem Update dieses Rechners führt 1.2 sie wie jede
+  eigene verlorene Version zusammen, mit der Normalform.
 - Stellen, die heute fest auf `cashRegisters` geschrieben sind und mitgeändert werden:
   - `Requires.with` setzt und entfernt ein Merkmal in einer Menge, statt das Array durch genau einen Eintrag zu
     ersetzen.
@@ -468,6 +545,9 @@ Anzahl je Zahlungsart im Kassenabgleich gleich bleibt.
   `ruleFour`), `carryOnto`, `sameArrival`, `BookingFate` (`carry`, `toCopy`) und `PolicyRules`. Auch
   `FieldMerge.introducedByConflict`/`fieldsOf` kennen die Gruppen `payment:<id>` und vergleichen dort nur diese eine
   Zahlung, auf umgewandelten Ständen.
+- Die Regel je Zahlung gilt nur zwischen Ständen mit derselben Buchungskennung. Wechselt die Kennung auf derselben
+  Sitz-Einheit (Storno und Neuverkauf, `BookingCancellation` vergibt eine neue Kennung), entscheidet wie heute
+  `BookingFate`; Zahlungen verschiedener Buchungen werden nie über die gleiche Kennung `"v1"` gleichgesetzt.
 - Vergleich je Zahlung über `id` gegen die Basis:
 
   | Basis | Meine | Deren | Ergebnis |
@@ -493,8 +573,9 @@ Anzahl je Zahlungsart im Kassenabgleich gleich bleibt.
   `ConflictList`, `isAdopted`, `introducedByConflict`). Auch eine Zahlung, die „Meine“ geändert und „Deren“ entfernt
   hat, ist also zunächst entfernt; der Vermerk trägt die eigene Fassung, und „Meinen Wert übernehmen“ stellt sie
   wieder her. So geht keine Zahlung verloren, ohne dass der Rechner, der aufgelöst hat, es im Konfliktdialog sieht.
-- Reihenfolge des Ergebnisses: die Zahlungen der Basis in ihrer Reihenfolge, dann die neuen von „Deren“, dann die
-  neuen von „Meine“.
+- Reihenfolge des Ergebnisses: die Zahlungen der Basis in ihrer Reihenfolge, dann alle neuen beider Seiten nach Datum
+  (ohne Datum zuletzt), bei gleichem Datum nach Kennung. So ergeben beide Rechner dieselbe Liste, gleich von welcher
+  Seite sie zusammenführen, und `PolicyRules.equal` erkennt sie als gleich.
 - **Konflikte je Zahlung:** Jede strittige Zahlung wird ein eigener `FieldConflict` mit der Gruppe `payment:<id>`.
   Der Ausschnitt hat die Form `{"payments":[<die eine Zahlung>]}`, für „entfernt“ `{"payments":[]}`. Mehrere
   strittige Zahlungen ergeben mehrere Einträge im Vermerk.
@@ -505,7 +586,10 @@ Anzahl je Zahlungsart im Kassenabgleich gleich bleibt.
   Feldnamen behandeln.
 - **Alte Vermerke:** Ein gespeicherter Vermerk mit der Gruppe `payment` und Ausschnitten aus `paymentStatus`,
   `paidAmount`, `paymentDate` wird beim Lesen wie eine Buchung umgewandelt und gilt als Vermerk der Gruppe
-  `payment:v1`.
+  `payment:v1`. Die Umwandlung greift an einer Stelle beim Lesen der Vermerke aus `ConflictLedger`, bevor
+  `ConflictList` und `ConflictActions` (`fieldOf`, `isAdopted`, `takeMyValue`) sie sehen; sonst passte
+  `payment:v1` nicht zum gespeicherten Gruppennamen `payment`. Sie selbst liegt wie die übrige Umwandlung in
+  `repository/`; die Stelle in `store/` ruft sie nicht auf, sondern bekommt die Vermerke schon umgewandelt.
 - **Koppelregel** (Ausgangslage 10): **entfällt** (Entscheidung des Autors, zur Prüfung). Sie gab es, weil eine
   bezahlte Buchung nach dem Zusammenführen mit einem fremden Preis rot blieb, obwohl der Betrag nicht passte. Mit der
   neuen Bedeutung von „bezahlt“ zeigt das Ergebnis den Unterschied selbst: Der Sitz wird orange, Tabelle und Dialog
@@ -522,10 +606,15 @@ Anzahl je Zahlungsart im Kassenabgleich gleich bleibt.
 
 ### Prüfungen
 
-- `SEA-004` (abgeholt, nicht bezahlt) und `SEA-007` (bezahlt ohne Nachnamen): mit dem neuen `isPaid()`.
+- `SEA-004` (abgeholt, nicht bezahlt): mit dem neuen `isPaid()`.
+- `SEA-007` (bezahlt ohne Nachnamen): bei jeder Buchung mit mindestens einer Zahlung und ohne Nachnamen, auch bei
+  einer Teilzahlung. Text: „&1 hat Zahlungen, aber keinen Nachnamen.“
 - `SEA-013` (Bezahldatum ohne Zahlung): wird nicht mehr ausgegeben, bleibt reserviert.
-- `SEA-016` (Zahlung ohne Datum): je Zahlung ohne Datum (kommt aus altem Bestand).
-- `SEA-018` (Datum in der Zukunft): je Zahlung.
+- `SEA-016` (Zahlung ohne Datum): je Zahlung ohne Datum (kommt aus altem Bestand). Neuer Text: „Bei &1 hat eine
+  Zahlung (&2) kein Datum.“ (&2: Art und Betrag).
+- `SEA-018` (Datum in der Zukunft): gilt weiter für Reservierungs- und Abholdatum mit dem heutigen Text, dazu je
+  Zahlung. Für Zahlungen nennt `&2` die Zahlung: „Zahlung (Art, Betrag) vom TT.MM.JJJJ“; ob dafür der heutige Text
+  reicht oder ein eigener Wortlaut nötig ist, entscheidet die Umsetzung.
 - `SEA-019` (Reihenfolge): Reservierung ≤ früheste Zahlung; Abholung ≥ früheste Zahlung. Eine Nachzahlung nach der
   Abholung ist erlaubt.
 - `SEA-020` (gezahlter Betrag weicht ab): wenn es mindestens eine Zahlung gibt und gezahlt ≠ Preis. Text bleibt.
@@ -551,12 +640,15 @@ Anzahl je Zahlungsart im Kassenabgleich gleich bleibt.
   `[v1]`, Auflösung `[v1,Y]`, „Meine“ `[v1,Y,M]`, „Deren“ `[v1,T]` behält Y). Konfliktvermerk je Zahlung samt
   `introducedByConflict`, „Meinen Wert übernehmen“ lässt die übrigen Zahlungen stehen, alter Vermerk der Gruppe
   `payment`.
-- Sperre: `requires` an jeder Buchung mit Liste und nur dort, im Speicherweg und in jeder Auflösung samt
-  Zusatz-Änderungen (auch: eine Seite entfernt alle Zahlungen, die andere fügt eine hinzu; beide Seiten von v1.1);
-  Kopf bekommt das Merkmal beim ersten Speichervorgang eines Events mit Zahlungen, der etwas schreibt, ohne Buchungen
-  neu zu schreiben; ein Speichern ohne Änderung schreibt auch den Kopf nicht;
-  nie entfernt; Reihenfolge mit einem und zwei Merkmalen; gesperrter Kopf (Buchung trotzdem geschrieben, mit
-  `requires`); `EventHeadPolicy` mit Vereinigung; `cashRegistersPending` bei einem Kopf nur mit `payments`; ein Rechner
+- Normalform: Umzugs- und Parkregeln (`BookingFate.cancelled`, `parkedUnchanged`, `contentChange`, `transfer`) mit
+  einer Spur oder Kette im v1.1-Format und Seiten mit `requires` entscheiden wie bei gleichen Inhalten.
+- Sperre: `requires` an jeder von 1.2 geschriebenen Buchung, mit und ohne Zahlung, im Speicherweg und in jeder
+  Auflösung samt Zusatz-Änderungen (auch: eine Seite entfernt alle Zahlungen, die andere fügt eine hinzu; beide Seiten
+  von v1.1); eine unveränderte Buchung aus v1.1 wird nicht geschrieben; Kopf bekommt das Merkmal beim ersten
+  Speichervorgang, der im Event etwas schreibt (auch ohne Zahlungen, auch nur ein Storno), ohne Buchungen neu zu
+  schreiben; ein Speichern ohne Änderung schreibt auch den Kopf nicht; nie entfernt; Reihenfolge mit einem und zwei
+  Merkmalen; wartender Kopf (Buchung trotzdem geschrieben, mit `requires`); Kopf mit zu neuem Inhalt (Speichern
+  scheitert wie heute); `EventHeadPolicy` mit Vereinigung; `cashRegistersPending` bei einem Kopf nur mit `payments`; ein Rechner
   mit dem Stand 1.1 (Schutztests aus KARV-136/KARV-144) sperrt Event und Buchung.
 - `ContentRules`: jeder Fall der strikten Bauform sperrt die Einheit.
 - `BookingTotals`, Kassenabgleich-Zahlen, Statistik: geteilte Zahlung, Erstattung, teilweise bezahlt.
@@ -574,12 +666,17 @@ Anzahl je Zahlungsart im Kassenabgleich gleich bleibt.
 - `ConflictList.GROUP_LABELS`: Bezeichnung für `payment:<id>` („Zahlung“ mit Art, Betrag und Datum).
 - `FormatSampleGenerator`: Das Beispiel für 1.2 (`docs/decisions.md`, „Release steps“) enthält Buchungen mit
   geteilter Zahlung, mit Erstattung und mit `requires`.
-- `docs/usage.md`: Bezahlen, geteilt zahlen, Erstattung, Farben, Spalten, Codes.
+- `docs/usage.md`: Bezahlen, geteilt zahlen, Erstattung, Farben, Spalten, Codes; dazu die Beschreibung des
+  Kassenabgleichs (heute Zeile 228–229, „number of seats (paid / reserved / total)“, schon jetzt falsch) nach der
+  Spalte „Anzahl Karten“ und der Zeile „Gesamt“.
 - `docs/architecture.md`, `docs/structure.md` (neue Klassen), `docs/testing.md`.
 - `patchnotes.md` 1.2.0 Neu (vorläufig): „Eine Buchung kann mehrere Zahlungen haben, etwa bar und mit Karte; im
   Dialog „Sitz verkaufen…“ lassen sie sich einzeln erfassen, für mehrere Sitze auch gemeinsam. Ein Sitz ist erst
-  rot, wenn er ganz bezahlt ist.“ Unter „Geändert“ die zwei Fälle aus „Folgen für den Bestand“. Dazu der Hinweis,
-  dass alle Rechner eines gemeinsamen Ordners zusammen umsteigen müssen, falls er nicht schon aus KARV-144 dort steht.
+  rot, wenn er ganz bezahlt ist.“ Unter „Geändert“ die zwei Fälle aus „Folgen für den Bestand“, die Zählung der
+  Spalte „Anzahl Karten“ im Kassenabgleich und dass sich die Zahlungsart nicht mehr für mehrere Sitze auf einmal
+  setzen lässt. Unter „Wichtig“ als Tatsache, nicht als Aufforderung: „Ein Event, in dem mit 1.2 gespeichert wurde,
+  lässt sich mit 1.1 nicht mehr bearbeiten.“ Das gilt unabhängig vom Hinweis aus KARV-144, der nur Events mit Kassen
+  betrifft; steht dort schon ein gemeinsamer Satz, wird er auf beide Fälle erweitert.
 
 ### Für die Folgetickets vermerkt
 
@@ -600,26 +697,33 @@ Anzahl je Zahlungsart im Kassenabgleich gleich bleibt.
 - Ob die Änderungswege in `SaleDates` oder einer neuen Klasse liegen.
 - Name und Ort der einen JSON-Umwandlung in `repository/`, solange alle unter „Lesen des Bestands“ genannten Stellen
   sie nutzen und Setter beim Laden keine Seiteneffekte bekommen.
-- Wie `requires` an der Buchung beim Schreiben entsteht und im Vergleich behandelt wird, solange es genau bei nicht
-  leerer Liste steht und eine unveränderte Buchung nicht neu geschrieben wird.
+- Wie `requires` an der Buchung beim Schreiben entsteht und im Vergleich behandelt wird, solange es an jeder von 1.2
+  geschriebenen Buchung steht und eine unveränderte Buchung nicht neu geschrieben wird. Der rohe Vergleich
+  (`UnitMapper.sameAsModel`) soll `requires` schon im Inhalt aus dem Modell berücksichtigen, damit eine unveränderte,
+  von 1.2 geschriebene Buchung nicht bei jedem Speichern den Rundlauf über `comparable` braucht
+  (`saveBookingsImmediately` ist standardmäßig an).
 - Gestaltung der Tabelle im Dialog (Breiten, Eingabe von Art und Datum, Tastatur), solange sie dem Entwurf vom
   02.12.2026 entspricht; ob die Zeile zur Verteilung immer oder nur bei mehreren Zahlungen erscheint.
 - Ob die Spalte „Stand“ standardmäßig sichtbar ist.
+- Wie die bestehenden Tests umgestellt werden, die `setPaymentStatus`, `setPaidAmount` und `setPaymentDate` nutzen
+  (168 Aufrufe in 34 Testdateien): über die neuen Änderungswege oder eine Hilfe nur für Tests. Setter, die
+  Jackson beim Laden ruft, gibt es dafür nicht.
 - Wortlaut der Rückfrage bei „Offen“ und der Meldungen im Dialog.
 
 ## Abnahme
 
 1. An einer Buchung lassen sich im Dialog des Sitzes mehrere Zahlungen mit eigener Art, eigenem Betrag und eigenem
    Datum anlegen, ändern und entfernen; eine negative Zahlung ist eine Erstattung.
-2. Ein Sitz ist rot genau dann, wenn die Summe seiner Zahlungen seinem Preis gleicht, oder als Freikarte (Nachname,
-   Preis 0, keine Zahlung); sonst mit Nachnamen orange. Tabelle und Dialog zeigen „Noch X offen“, „X zu erstatten“,
-   „Freikarte“.
+2. Ein Sitz ist rot genau dann, wenn er mindestens eine Zahlung hat und deren Summe seinem Preis gleicht, oder als
+   Freikarte (Nachname, Preis 0, keine Zahlung). Sonst ist er orange, wenn er einen Nachnamen oder eine Zahlung hat,
+   und grün, wenn keins von beiden. Tabelle und Dialog zeigen „Noch X offen“, „X zu erstatten“, „Freikarte“.
 3. Vier gewählte Sitze zu 15 €, im Dialog Bar 50 € und Karte 10 €: Drei Sitze tragen Bar 15 €, der vierte in
    Platzreihenfolge Bar 5 € und Karte 10 €; alle sind rot. Mit Bar 50 € allein bleibt der vierte orange mit 10 € offen.
    Mehr als offen lässt sich nicht anwenden.
-4. In der Tabelle legt die Wahl „Bar“ bei einer unbezahlten Buchung eine Zahlung über den offenen Rest an; bei genau
-   einer Zahlung ändert sie deren Art; bei mehreren ist die Zelle gesperrt. „Offen“ entfernt alle Zahlungen, bei
-   mehreren nach Rückfrage.
+4. In der Tabelle legt die Wahl „Bar“ bei einer unbezahlten Buchung eine Zahlung über den offenen Rest an. Bei genau
+   einer Zahlung und nichts offen ändert sie deren Art; bei Karte 15 € und Preis 18 € kommt Bar 3 € dazu, und die
+   Kartenzahlung bleibt. Bei mehreren Zahlungen oder etwas zu erstatten bietet die Zelle nur „Offen“ an. „Offen“
+   entfernt alle Zahlungen, bei mehreren nach Rückfrage.
 5. Kassenabgleich: Eine Buchung zu 18 € mit Karte 15 € und Bar 3 € erhöht das Soll Karte um 15 € und das Soll Bar um
    3 €; eine Erstattung von 3 € bar senkt das Soll Bar um 3 €.
 6. Die Beispieldaten 1.0.1 bis 1.1.2 zeigen nach dem Laden in Kassenabgleich, Statistik und Saalplan dieselben Zahlen
@@ -630,11 +734,11 @@ Anzahl je Zahlungsart im Kassenabgleich gleich bleibt.
    beide Zahlungen, ohne Konflikt. Bei einer alten Buchung mit einer Zahlung entstehen drei Zahlungen, nicht vier.
    Ändern beide dieselbe Zahlung verschieden, nennt der Konfliktdialog diese Zahlung, und „Meinen Wert übernehmen“
    ändert nur sie.
-8. Jede gespeicherte Buchung mit Zahlungsliste trägt `requires: ["payments"]`, auch wenn sie aus einer Auflösung im
-   Versionsspeicher stammt. Nach dem ersten Speichervorgang eines Rechners mit 1.2, der in einem Event mit Zahlungen
-   etwas schreibt, trägt der Event-Kopf das Merkmal (gegebenenfalls neben `cashRegisters`), ohne dass Buchungen neu geschrieben werden; ein
-   Rechner mit 1.1 sperrt Event und Buchungen (SYS-009). Ist der Kopf dabei gesperrt, wird die Buchung trotzdem
-   gespeichert und ist für 1.1 gesperrt.
+8. Jede Buchung, die 1.2 schreibt, trägt `requires: ["payments"]`, mit und ohne Zahlung, auch wenn sie aus einer
+   Auflösung im Versionsspeicher stammt. Nach dem ersten Speichervorgang eines Rechners mit 1.2, der im Event etwas
+   schreibt, trägt der Event-Kopf das Merkmal (gegebenenfalls neben `cashRegisters`), ohne dass Buchungen neu
+   geschrieben werden; ein Rechner mit 1.1 sperrt Event und Buchungen (SYS-009) und führt keine von 1.2 geschriebene
+   Buchung zusammen. Wartet der Kopf dabei, wird die Buchung trotzdem gespeichert und ist für 1.1 gesperrt.
 9. Eine Buchungs-Einheit mit unbekannter Zahlungsart oder kaputter Bauform in `payments` wird gesperrt.
 10. Alle Tests grün; die Prüfregeln liefern die Codes wie unter „Prüfungen“.
 
@@ -689,8 +793,80 @@ Kleine Befunde eingearbeitet: fehlend gleich `null` innerhalb einer Zahlung; bis
 `SEA-021` nur als Warnung (alte Beträge ohne Grenze); offene Reste über 0 als Vorgabe; `GROUP_LABELS`,
 `FormatSampleGenerator`, Ausnahmen in `docs/decisions.md`.
 
+Der Maintainer hat am 09.12.2026 entschieden, die Prüfung über drei Runden hinaus fortzusetzen, bis keine Runde mehr
+Kritisches oder Großes findet.
+
+**Runde 4, 09.12.2026 (neues Paar):** 0 kritisch, 2 groß, 10 klein. Die Vorschläge aus Runde 3 hat kein Prüfer
+beanstandet. Behoben:
+
+- Die Normalform (Umwandlung, ohne erfülltes `requires`) galt nur für Basis, „Meine“ und „Deren“; Vergleiche mit
+  Kette, Strecke, Umzugsspur und Geschwistern hätten gleiche Inhalte als verschieden gesehen: jetzt für jeden Stand,
+  den eine Buchungsstrategie sieht.
+- Die Tabellenregel „genau eine Zahlung: Art ändern“ hätte bei offenem Rest die erste Zahlung umgebucht (der Fehler,
+  den das Spec beheben soll): Art ändern nur, wenn nichts offen ist; sonst kommt eine Zahlung über den Rest dazu, bei
+  zu Erstattendem ist die Zelle gesperrt.
+- Kleine Befunde eingearbeitet: Texte der Spalte „Stand“ und nur in der Kartentabelle; Betrag in der Tabelle;
+  `"v1"` zählt immer in „Anzahl“; `SEA-007` bei jeder Zahlung ohne Namen; `BookingTree` zeigt den Stand; Freikarte
+  und Zahlung über 0 € in Tabelle und Dialog; Patchnotes als Tatsache; `date` und Zahlenbereich in `ContentRules`;
+  Zeilenangaben der Ausgangslage.
+
+**Runde 5, 09.12.2026 (neues Paar):** 0 kritisch, 2 groß (nur der Gegenprüfer; der Umsetzer fand nichts Großes),
+12 klein. Behoben:
+
+- Die Mehrfachauswahl in den Tabellen beschrieb eine Bearbeitung mehrerer Zeilen, die es nicht gibt: gestrichen; eine
+  Zelle ändert wie heute eine Buchung.
+- Freikarte bei Standardpreis 0 vor dem Festlegen des Preises: Der Maintainer hat am 09.12.2026 entschieden, dass
+  Vorstellung und Standardpreis vor dem Verkauf festgelegt werden und ein Standardpreis von 0 € Freikarten bedeutet.
+  Die Regel bleibt; Begründung unter „Begriffe“, das spätere Ändern des Standardpreises regelt KARV-225.
+- Kleine Befunde eingearbeitet: Texte des Stands im Dialog, Sortierung der Verteilung über `Booking.PLACE_ORDER`,
+  Zahlung ohne Betrag bleibt ohne Betrag bei Änderung von Art oder Datum, leere Liste neben alten Feldern,
+  `Payment.equals` und tiefe Kopie in `TicketEdits.Values`, Umstellung der Tests der Umsetzung überlassen, Folgen für
+  `SEA-004`/`SEA-013`, Randbedingung zum Modell, abgebrochener Satz in den Patchnotes.
+
+**Runde 6, 09.12.2026 (neues Paar):** 0 kritisch, 2 groß (je einer), 9 klein. Behoben:
+
+- Die Spalte „Zahlungsart“ war bei mehreren Zahlungen zugleich gesperrt und sollte „Offen“ mit Rückfrage anbieten:
+  jetzt bleibt sie bearbeitbar und bietet dann nur „Offen“ an; Abnahme 4 angeglichen.
+- Der Kassenabgleich hat keine Zeile „Anzahl Sitze“, und seine Spalte heißt „Anzahl Karten“: Sie zählt jetzt
+  Buchungen mit einer Zahlung der Art, „Gesamt“ jede Buchung einmal; Patchnotes und `docs/usage.md` genannt.
+- Kleine Befunde eingearbeitet: Buchungen ohne Sitz am Ende der Verteilung; gleiche Art bei offenem Rest nur im
+  Dialog; Storno zählt als schreibender Vorgang; feste Reihenfolge neuer Zahlungen beim Zusammenführen; alte
+  Schlüssel immer entfernt und verbrannt; Abnahme 2 genauer; `SEA-004` bei Freikarten; verlorene Versionen von v1.1;
+  Kundenanzeige zeigt den Preis.
+
+**Runde 7, 09.12.2026 (neues Paar):** 0 kritisch, 1 groß (Gegenprüfer; der Umsetzer fand nichts Großes), 10 klein.
+Behoben:
+
+- v1.1 hält ein fehlendes `paymentStatus` und `"NONE"` für verschieden. Eine von 1.2 geschriebene Buchung ohne
+  Zahlung sähe für v1.1 wie eine Änderung der Zahlung aus, und eine Auflösung durch v1.1 konnte eine eigene
+  Barzahlung hinter „Deren“ in den Vermerk schieben (Anti-Ziel). Jetzt trägt jede von 1.2 geschriebene Buchung
+  `requires`, und der Kopf wird beim ersten schreibenden Speichervorgang mit 1.2 gesperrt, auch ohne Zahlungen.
+  Damit führt v1.1 keinen Inhalt von 1.2 mehr zusammen.
+- Kleine Befunde eingearbeitet: Zahlungsart für mehrere Sitze auf einmal als Nicht-Ziel und in den Patchnotes;
+  Texte für `SEA-016`/`SEA-018`; Art der Kopfsperre in Abnahme 8 und Tests; `paidAmount: null`, `payments: []`;
+  `requires` im rohen Vergleich; Zahl der Testdateien (34); Obergrenze einer gemeinsamen Zahlung; Meldung bei
+  offen 0; Normalform sortiert nicht; Zahlungen verschiedener Buchungen nie über `"v1"` gleichgesetzt.
+- Nicht belegt: ob `BookingFate` jeden Wechsel der Buchungskennung vor `FieldMerge` abfängt; das Spec verlangt es
+  jetzt ausdrücklich.
+
+**Runde 8, 09.12.2026 (neues Paar):** 0 kritisch, 0 groß, 10 klein. **Die Prüfung ist damit beendet** (auf Anweisung
+des Maintainers über die drei Runden der `CONTRIBUTING.md` hinaus fortgesetzt, bis keine Runde mehr Kritisches oder
+Großes ergab). Eingearbeitet: Ziel zur Sperre nachgezogen; unbekannter `paymentStatus` sperrt auch neben einer
+Liste; gültige Zahlarten aus `PaymentStatus.values()`; Ort der Umwandlung alter Vermerke; Preisregel bei „Meinen
+Wert übernehmen“ in `applyFields`; „Frei“ im Stand des Dialogs; Anzeige bei mehreren Sitzen mit geändertem Preis;
+`SEA-018` bleibt für Reservierungs- und Abholdatum; `readBooking` und `localChanges` genannt;
+`resetToLastReadable` als Ausnahme der Sperre.
+
+Nicht belegt (über alle Runden): das Verhalten von v1.1.2 zur Laufzeit beim Empfang von Buchungen mit `requires`
+und eines Kopfs mit zwei Merkmalen (nur am Code von `release/1.1.0` und den Tags nachvollzogen); ob `BookingFate`
+jeden Wechsel der Buchungskennung vor `FieldMerge` abfängt; die Laufzeit des Rundlaufs über `comparable` für
+unveränderte Buchungen aus v1.1 bei großen Events; welcher Rechner im gemeinsamen Ordner eine Gabelung auflöst.
+
 Vom Autor entschieden, zur Prüfung durch den Maintainer: Koppelregel entfällt; Sperre über Kopf und Buchung; der Kopf
-sperrt ein Event mit Zahlungen beim ersten Speichern mit 1.2, das etwas schreibt.
+sperrt jedes Event beim ersten Speichern mit 1.2, das etwas schreibt, und jede von 1.2 geschriebene Buchung trägt
+`requires`; die Spalte „Zahlungsart“ ändert bei offenem Rest nicht die Art, sondern ergänzt eine Zahlung; „Anzahl
+Karten“ im Kassenabgleich zählt eine geteilt bezahlte Karte in jeder ihrer Zahlungsarten; die Zahlungsart lässt sich
+nicht mehr für mehrere Sitze auf einmal setzen.
 
 Nicht belegt: Reihenfolge, in der Nextcloud Dateien ausliefert; Verhalten von v1.1.2 beim Empfang von Buchungen mit
 `requires` und eines Kopfs mit zwei Merkmalen (nur am Code überlegt); ob die App `saveEvent` im Betrieb auch ohne
