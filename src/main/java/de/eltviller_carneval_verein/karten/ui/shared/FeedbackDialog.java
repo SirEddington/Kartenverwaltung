@@ -110,7 +110,8 @@ public final class FeedbackDialog {
 		factsField.setId("feedback-facts");
 		factsField.setEditable(false);
 		factsField.setWrapText(true);
-		factsField.setPrefRowCount((int) text.lines().count());
+		// eine Zeile Luft: Mit genau so vielen Zeilen wie Text zeigt die TextArea schon einen Rollbalken (Handtest)
+		factsField.setPrefRowCount((int) text.lines().count() + 1);
 		HBox.setHgrow(factsField, Priority.ALWAYS);
 		Label copied = new Label();
 		copied.setId("feedback-copied");
