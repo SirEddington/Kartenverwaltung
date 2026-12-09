@@ -21,6 +21,9 @@ public final class Requires {
 	 */
 	public static final String CASH_REGISTERS = "cashRegisters";
 
+	/** Das Merkmal an jeder Buchung, die 1.2 schreibt (KARV-199): Zahlungen als Liste {@code payments}. */
+	public static final String PAYMENTS = "payments";
+
 	/** Die Merkmale, die diese Programmversion versteht. Version 1.1 kannte keine. */
 	public static final Set<String> KNOWN = Set.of(CASH_REGISTERS);
 
