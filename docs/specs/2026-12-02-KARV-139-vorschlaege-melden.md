@@ -373,6 +373,8 @@ mit eigenem Classpath); Log-Ordner über Varianten von `AppPaths` und `AppLoggin
 Paketordner; Fokus auf „OK“; Platzhalter nicht im Fragment; erlaubte Abhängigkeiten von `feedback`; die Prüfung
 der Vorlage wirft nie; Abweichung bei den Patchnotes benannt.
 
+**Freigabe:** vom Maintainer im Gespräch am 09.12.2026.
+
 Nicht belegt (Stand 02.12.2026): das Verhalten des Kundenportals ohne Anmeldung und das Vorbelegen über die Adresse
 (nur Atlassian-Hilfe und Community-Beiträge gelesen, nicht ausprobiert); dass Conveyor eine `-D`-Option mit `{`, `}`
 und `&` in einem Wert unverändert an die JVM weitergibt.
