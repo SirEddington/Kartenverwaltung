@@ -13,6 +13,7 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
+import java.time.LocalDate;
 import java.time.LocalTime;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -49,12 +50,16 @@ import de.eltviller_carneval_verein.karten.model.BookingMove;
 import de.eltviller_carneval_verein.karten.model.BookingSync;
 import de.eltviller_carneval_verein.karten.model.Event;
 import de.eltviller_carneval_verein.karten.model.Hall;
+import de.eltviller_carneval_verein.karten.model.Payment;
 import de.eltviller_carneval_verein.karten.model.PaymentStatus;
+import de.eltviller_carneval_verein.karten.model.Payments;
 import de.eltviller_carneval_verein.karten.model.Presentation;
+import de.eltviller_carneval_verein.karten.model.Requires;
 import de.eltviller_carneval_verein.karten.model.Seat;
 import de.eltviller_carneval_verein.karten.model.SeatingPlan;
 import de.eltviller_carneval_verein.karten.model.Syncs;
 import de.eltviller_carneval_verein.karten.model.TableRow;
+import de.eltviller_carneval_verein.karten.store.Change;
 import de.eltviller_carneval_verein.karten.store.ConflictNote;
 import de.eltviller_carneval_verein.karten.store.ContentGate;
 import de.eltviller_carneval_verein.karten.store.FaultyFileLayer;
@@ -2091,6 +2096,67 @@ class ConflictScenarioTest {
 		assertEquals("Maier", customer.mine().get("lastName").asText());
 		assertEquals("Meier", customer.theirs().get("lastName").asText());
 		assertTrue(a.open().isEmpty(), a.open().toString());
+	}
+
+	/** KARV-199: Beide Kassen tragen gleichzeitig eine Zahlung derselben Buchung ein: Beide haben danach beide. */
+	@Test
+	void twoMachinesAddPaymentConcurrently() throws IOException {
+		Machine[] m = machines("a", "b");
+		Machine a = m[0];
+		Machine b = m[1];
+		setUp(a, b);
+		Payment first = Payments.add(a.seat(0), PaymentStatus.CASH, 1000, LocalDate.of(2026, 12, 14));
+		a.repository.saveEvent(a.event);
+		Payment second = Payments.add(b.seat(0), PaymentStatus.CARD, 500, LocalDate.of(2026, 12, 15));
+		b.repository.saveEvent(b.event);
+
+		untilQuiet(a, b);
+
+		assertPaymentsEverywhere(List.of(first, second), a, b);
+	}
+
+	/**
+	 * KARV-199: Wie {@link #twoMachinesAddPaymentConcurrently}, auf einer Buchung, die v1.1 bezahlt gespeichert hat: Beide
+	 * Kassen wandeln sie für sich um, es bleiben drei Zahlungen, nicht vier.
+	 */
+	@Test
+	void twoMachinesAddPaymentToAnOldBookingConcurrently() throws IOException {
+		Machine[] m = machines("a", "b");
+		Machine a = m[0];
+		Machine b = m[1];
+		setUp(a, b);
+		UnitKey seat = seatUnit(a, 0);
+		ObjectNode old = a.eventState().get(seat).payload().deepCopy();
+		old.remove(Requires.KEY);
+		old.put("paymentStatus", "CASH").put("paidAmount", 1000).put("paymentDate", "2026-12-01");
+		a.sync.append("Kasse mit 1.1", List.of(new Change(seat, List.of(a.eventState().get(seat).version()), old, false)));
+		untilQuiet(a, b);
+		a.load();
+		b.load();
+		Payment converted = new Payment("v1", PaymentStatus.CASH, 1000, LocalDate.of(2026, 12, 1));
+		assertEquals(List.of(converted), b.seat(0).getPayments());
+
+		Payment first = Payments.add(a.seat(0), PaymentStatus.CASH, 200, LocalDate.of(2026, 12, 14));
+		a.repository.saveEvent(a.event);
+		Payment second = Payments.add(b.seat(0), PaymentStatus.CARD, 500, LocalDate.of(2026, 12, 15));
+		b.repository.saveEvent(b.event);
+		untilQuiet(a, b);
+
+		assertPaymentsEverywhere(List.of(converted, first, second), a, b);
+	}
+
+	/** Der erste Sitz trägt auf jedem Rechner diese Zahlungen, im Speicher (gesperrt für v1.1) und im Modell, ohne Konflikt. */
+	private static void assertPaymentsEverywhere(List<Payment> expected, Machine... machines) throws IOException {
+		assertConverged(machines);
+		for (Machine machine : machines) {
+			ObjectNode payload = machine.eventState().get(seatUnit(machine, 0)).payload();
+			List<String> stored = new ArrayList<>();
+			payload.path("payments").forEach(payment -> stored.add(payment.get("id").asText()));
+			assertEquals(expected.stream().map(Payment::getId).toList(), stored, machine.name);
+			assertTrue(Requires.contains(payload.get(Requires.KEY), Requires.PAYMENTS), machine.name);
+			assertEquals(expected, machine.seat(0).getPayments(), machine.name);
+			assertEquals(List.of(), machine.open(), machine.name);
+		}
 	}
 
 	/**

@@ -3,33 +3,35 @@ package de.eltviller_carneval_verein.karten.repository;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
-import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 import java.util.function.Consumer;
 import java.util.function.Predicate;
-import java.util.stream.Collectors;
+import java.util.function.UnaryOperator;
 import java.util.stream.Stream;
 
-import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.NullSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
+import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 
 import de.eltviller_carneval_verein.karten.model.Booking;
 import de.eltviller_carneval_verein.karten.model.Hall;
+import de.eltviller_carneval_verein.karten.model.Payment;
 import de.eltviller_carneval_verein.karten.model.PaymentStatus;
 import de.eltviller_carneval_verein.karten.model.Presentation;
 import de.eltviller_carneval_verein.karten.model.Seat;
@@ -152,6 +154,13 @@ class BookingPolicyTest {
 		return new ConflictNote.Party(version.machine(), version.machineName(), version.operator(), version.id());
 	}
 
+	/** Der Inhalt so, wie eine Auflösung ihn schreibt: mit dem Merkmal der Zahlungsliste (KARV-199). */
+	private static ObjectNode written(ObjectNode payload) {
+		ObjectNode written = payload.deepCopy();
+		written.putArray("requires").add("payments");
+		return written;
+	}
+
 	private static Change deletionOf(UnitKey unit, Version current) {
 		return new Change(unit, List.of(current.id()), null, true);
 	}
@@ -167,7 +176,7 @@ class BookingPolicyTest {
 		Resolution resolution = POLICY.resolve(input(S1, null, mine, theirs, theirs));
 
 		assertFalse(resolution.deleted());
-		assertEquals(theirs.payload(), resolution.payload());
+		assertEquals(written(theirs.payload()), resolution.payload());
 		UnitKey moved = UnitKey.unassignedBooking(EVENT, PRESENTATION, "m");
 		assertEquals(1, resolution.extra().size());
 		Change extra = resolution.extra().get(0);
@@ -245,7 +254,7 @@ class BookingPolicyTest {
 		Resolution resolution = POLICY.resolve(input(S1, base, mine, resold, cancelled, resold));
 
 		assertFalse(resolution.deleted());
-		assertEquals(resold.payload(), resolution.payload());
+		assertEquals(written(resold.payload()), resolution.payload());
 		assertTrue(resolution.extra().isEmpty());
 		ConflictNote note = resolution.note();
 		assertEquals(Kind.DELETE_WINS, note.kind());
@@ -265,7 +274,7 @@ class BookingPolicyTest {
 		Resolution resolution = POLICY.resolve(input(S1, base, mine, theirs, theirs));
 
 		assertFalse(resolution.deleted());
-		assertEquals(theirs.payload(), resolution.payload());
+		assertEquals(written(theirs.payload()), resolution.payload());
 		assertTrue(resolution.extra().isEmpty());
 		ConflictNote note = resolution.note();
 		assertEquals(Kind.DELETE_WINS, note.kind());
@@ -284,7 +293,7 @@ class BookingPolicyTest {
 		Resolution resolution = POLICY.resolve(input(S1, base, mine, theirs, theirs));
 
 		assertFalse(resolution.deleted());
-		assertEquals(mine.payload(), resolution.payload());
+		assertEquals(written(mine.payload()), resolution.payload());
 		assertTrue(resolution.extra().isEmpty());
 		ConflictNote note = resolution.note();
 		assertEquals(Kind.DELETE_WINS, note.kind());
@@ -1128,7 +1137,7 @@ class BookingPolicyTest {
 
 		Resolution resolution = POLICY.resolve(input(S1, base, mine, theirs, theirs));
 
-		assertEquals(theirs.payload(), resolution.payload());
+		assertEquals(written(theirs.payload()), resolution.payload());
 		assertEquals(Kind.DOUBLE_SALE, resolution.note().kind());
 		assertEquals(UnitKey.unassignedBooking(EVENT, PRESENTATION, "m"), resolution.extra().get(0).unit());
 	}
@@ -1148,7 +1157,7 @@ class BookingPolicyTest {
 
 		Resolution resolution = POLICY.resolve(input(S1, null, mine, theirs, siblings(Map.entry(moved, alive)), theirs));
 
-		assertEquals(theirs.payload(), resolution.payload());
+		assertEquals(written(theirs.payload()), resolution.payload());
 		assertTrue(resolution.extra().isEmpty());
 		assertEquals(Kind.DOUBLE_SALE, resolution.note().kind());
 		assertEquals(moved, resolution.note().moved());
@@ -1163,7 +1172,7 @@ class BookingPolicyTest {
 
 		Resolution resolution = POLICY.resolve(input(S1, base, mine, theirs, theirs));
 
-		assertEquals(theirs.payload(), resolution.payload());
+		assertEquals(written(theirs.payload()), resolution.payload());
 		assertNull(resolution.note());
 		assertTrue(resolution.extra().isEmpty());
 	}
@@ -1179,7 +1188,10 @@ class BookingPolicyTest {
 		Resolution resolution = POLICY.resolve(input(S1, null, mine, theirs, theirs));
 
 		assertFalse(resolution.deleted());
-		assertSame(theirs.payload(), resolution.payload());
+		// "Deren" in der Normalform (KARV-199), weiter gesperrt: Die Auflösung wartet, statt den Zahlstatus zu verlieren
+		assertEquals(written(BookingPayments.normalized(theirs.payload())), resolution.payload());
+		assertEquals("KAPUTT", resolution.payload().get("paymentStatus").asText());
+		assertTrue(ContentRules.GATE.isNewer(S1, resolution.payload()));
 		assertEquals(UnitKey.unassignedBooking(EVENT, PRESENTATION, "m"), resolution.extra().get(0).unit());
 		assertEquals(Kind.DOUBLE_SALE, resolution.note().kind());
 		assertEquals(OWN, resolution.note().affected());
@@ -1204,7 +1216,7 @@ class BookingPolicyTest {
 
 		Resolution resolution = POLICY.resolve(input(unit, null, mine, theirs, theirs));
 
-		assertEquals(theirs.payload(), resolution.payload());
+		assertEquals(written(theirs.payload()), resolution.payload());
 		assertTrue(resolution.extra().isEmpty());
 		assertEquals(Kind.UNMERGED, resolution.note().kind());
 		assertEquals(OWN, resolution.note().affected());
@@ -1221,7 +1233,7 @@ class BookingPolicyTest {
 
 		Resolution resolution = POLICY.resolve(input(S1, base, mine, theirs, theirs));
 
-		assertEquals(theirs.payload(), resolution.payload());
+		assertEquals(written(theirs.payload()), resolution.payload());
 		assertTrue(resolution.extra().isEmpty());
 		assertEquals(Kind.UNMERGED, resolution.note().kind());
 		assertEquals(OWN, resolution.note().affected());
@@ -1313,7 +1325,7 @@ class BookingPolicyTest {
 		Resolution resolution = POLICY.resolve(input(S1, base, mine, theirDeletion, theirDeletion));
 
 		assertFalse(resolution.deleted());
-		assertEquals(mine.payload(), resolution.payload());
+		assertEquals(written(mine.payload()), resolution.payload());
 		assertNull(resolution.note());
 		assertTrue(resolution.extra().isEmpty());
 	}
@@ -1328,7 +1340,7 @@ class BookingPolicyTest {
 		Resolution resolution = POLICY.resolve(input(S1, null, mine, theirDeletion, sold, theirDeletion));
 
 		assertFalse(resolution.deleted());
-		assertEquals(mine.payload(), resolution.payload());
+		assertEquals(written(mine.payload()), resolution.payload());
 		assertNull(resolution.note());
 		assertTrue(resolution.extra().isEmpty());
 	}
@@ -1406,7 +1418,7 @@ class BookingPolicyTest {
 		Resolution resolution = POLICY.resolve(input(S1, base, myDeletion, resold, cancelled, resold));
 
 		assertFalse(resolution.deleted());
-		assertEquals(resold.payload(), resolution.payload());
+		assertEquals(written(resold.payload()), resolution.payload());
 		assertNull(resolution.note());
 		assertTrue(resolution.extra().isEmpty());
 	}
@@ -1445,10 +1457,10 @@ class BookingPolicyTest {
 		Resolution resolution = POLICY.resolve(input(S1, base, mine, theirs, theirs));
 
 		assertFalse(resolution.deleted());
-		assertEquals(booking("x", "s1", b -> {
+		assertEquals(written(booking("x", "s1", b -> {
 			b.setPaymentStatus(PaymentStatus.CASH);
 			b.setComment("Rollstuhl mitbringen");
-		}), resolution.payload());
+		})), resolution.payload());
 		assertNull(resolution.note());
 		assertTrue(resolution.extra().isEmpty());
 	}
@@ -1461,7 +1473,7 @@ class BookingPolicyTest {
 
 		Resolution resolution = POLICY.resolve(input(S1, base, mine, theirs, theirs));
 
-		assertEquals(theirs.payload(), resolution.payload());
+		assertEquals(written(theirs.payload()), resolution.payload());
 		assertTrue(resolution.extra().isEmpty());
 		ConflictNote note = resolution.note();
 		assertEquals(Kind.FIELDS, note.kind());
@@ -1476,15 +1488,7 @@ class BookingPolicyTest {
 
 	// <-- Regel 4
 
-	// Koppelregel Zahlung und Preis -->
-
-	@Test
-	void paidStatusesMatchTheModel() {
-		Set<String> paid = Stream.of(PaymentStatus.values()).filter(PaymentStatus::isPaid).map(Enum::name)
-				.collect(Collectors.toSet());
-
-		assertEquals(paid, BookingPolicy.PAID_STATUSES);
-	}
+	// Zahlung und Preis -->
 
 	/** Bar bezahlt mit dem Betrag {@code paidAmount}. */
 	private static Consumer<Booking> paid(int paidAmount) {
@@ -1518,72 +1522,41 @@ class BookingPolicyTest {
 		return slice.hasNonNull("price") ? slice.get("price").asInt() : null;
 	}
 
-	@Test
-	@Disabled("KARV-199: Die Koppelregel entfällt; Aufgabe 5 entfernt Regel und Test")
-	void paymentAgainstPriceChangeKeepsThePaymentAndNotesThePrice() {
-		Version base = version(THIRD, booking("x", "s1", price(2000)));
-		Version mine = version(OWN, booking("x", "s1", both(price(2000), paid(2000))));
-		Version theirs = version(OTHER, booking("x", "s1", price(2500)));
+	/** Zahlung und Preis sind getrennte Gruppen: Auch ein abweichender Betrag ist kein Konflikt, er zählt als Rest. */
+	@ParameterizedTest(name = "neuer Preis: {0}")
+	@NullSource
+	@ValueSource(ints = { 1500, 2000, 2500 })
+	void priceAndPaymentChangedSeparatelyNoConflict(Integer newPrice) {
+		Version base = version(THIRD, booking("x", "s1", price(1000)));
+		ObjectNode paid = booking("x", "s1", both(price(1000), paid(2000)));
+		ObjectNode priced = booking("x", "s1", price(newPrice));
+		ObjectNode expected = written(booking("x", "s1", both(price(newPrice), paid(2000))));
 
-		Resolution resolution = POLICY.resolve(input(S1, base, mine, theirs, theirs));
+		for (boolean minePays : new boolean[] { true, false }) {
+			Version mine = version(OWN, minePays ? paid : priced);
+			Version theirs = version(OTHER, minePays ? priced : paid);
 
-		assertEquals(booking("x", "s1", both(price(2500), paid(2000))), resolution.payload());
-		assertPriceNote(resolution, mine, 2000, 2500);
-		assertEquals(party(theirs), resolution.note().other());
+			Resolution resolution = POLICY.resolve(input(S1, base, mine, theirs, theirs));
+
+			assertEquals(expected, resolution.payload());
+			assertNull(resolution.note());
+		}
 	}
 
+	/** Haben beide den Preis geändert, ist nur er strittig; die eigene Zahlung bleibt, die Gegenseite ist, wer ihn setzte. */
 	@Test
-	@Disabled("KARV-199: Die Koppelregel entfällt; Aufgabe 5 entfernt Regel und Test")
-	void priceChangeAgainstPaymentKeepsTheirPriceAndNotesMine() {
+	void differentPricesConflictAndKeepMyPayment() {
 		Version base = version(THIRD, booking("x", "s1", price(2000)));
-		Version mine = version(OWN, booking("x", "s1", price(2500)));
-		Version theirs = version(OTHER, booking("x", "s1", both(price(2000), paid(2000))));
+		Version mine = version(OWN, booking("x", "s1", both(price(3000), paid(3000))));
+		Version priced = version(OTHER, booking("x", "s1", price(2500)));
+		Version theirs = version(THIRD, booking("x", "s1", both(price(2500), b -> b.setComment("Fenster"))));
 
-		Resolution resolution = POLICY.resolve(input(S1, base, mine, theirs, theirs));
+		Resolution resolution = POLICY.resolve(input(S1, base, mine, theirs, priced, theirs));
 
-		assertEquals(booking("x", "s1", both(price(2000), paid(2000))), resolution.payload());
-		assertPriceNote(resolution, mine, 2500, 2000);
-	}
-
-	@Test
-	void matchingPaymentAndPriceGiveNoNote() {
-		Version base = version(THIRD, booking("x", "s1", price(2000)));
-		Version mine = version(OWN, booking("x", "s1", both(price(2000), paid(2500))));
-		Version theirs = version(OTHER, booking("x", "s1", price(2500)));
-
-		Resolution resolution = POLICY.resolve(input(S1, base, mine, theirs, theirs));
-
-		assertEquals(booking("x", "s1", both(price(2500), paid(2500))), resolution.payload());
-		assertNull(resolution.note());
-	}
-
-	@Test
-	@Disabled("KARV-199: Die Koppelregel entfällt; Aufgabe 5 entfernt Regel und Test")
-	void paymentAgainstPriceChangeToStandardPriceIsNoted() {
-		Version base = version(THIRD, booking("x", "s1", price(2500)));
-		Version mine = version(OWN, booking("x", "s1", both(price(2500), paid(2500))));
-		Version theirs = version(OTHER, booking("x", "s1", price(null)));
-
-		Resolution resolution = POLICY.resolve(input(S1, base, mine, theirs, theirs));
-
-		assertEquals(booking("x", "s1", paid(2500)), resolution.payload());
-		assertPriceNote(resolution, mine, 2500, null);
-	}
-
-	@Test
-	void noCouplingWhenOpenOrBothChangedOrPriceAlreadyConflicting() {
-		Version base = version(THIRD, booking("x", "s1", price(2000)));
-		Version theirs = version(OTHER, booking("x", "s1", price(2500)));
-
-		Version comment = version(OWN, booking("x", "s1", both(price(2000), b -> b.setComment("Fenster"))));
-		assertNull(POLICY.resolve(input(S1, base, comment, theirs, theirs)).note(), "offen");
-
-		Version paidAndPriced = version(OWN, booking("x", "s1", both(price(3000), paid(3000))));
-		Resolution conflicting = POLICY.resolve(input(S1, base, paidAndPriced, theirs, theirs));
-		assertPriceNote(conflicting, paidAndPriced, 3000, 2500);
-
-		Version olderState = version(OWN, booking("x", "s1", both(price(2000), b -> b.setPaymentStatus(PaymentStatus.CASH))));
-		assertNull(POLICY.resolve(input(S1, base, olderState, theirs, theirs)).note(), "älterer Stand ohne Betrag");
+		assertEquals(written(booking("x", "s1", both(both(price(2500), paid(3000)), b -> b.setComment("Fenster")))),
+				resolution.payload());
+		assertPriceNote(resolution, mine, 3000, 2500);
+		assertEquals(party(priced), resolution.note().other());
 	}
 
 	@Test
@@ -1595,21 +1568,9 @@ class BookingPolicyTest {
 
 		Resolution resolution = POLICY.resolve(input(S1, base, mine, theirs, theirs));
 
-		assertEquals(booking("x", "s1", both(price(2500), both(paid(2000), b -> b.setPaymentStatus(PaymentStatus.CARD)))),
+		assertEquals(
+				written(booking("x", "s1", both(price(2500), both(paid(2000), b -> b.setPaymentStatus(PaymentStatus.CARD))))),
 				resolution.payload());
-		assertNull(resolution.note());
-	}
-
-	@Test
-	void discountedPaymentAgainstPriceChangeKeepsMyPrice() {
-		// Deren kassiert mit eigenem Betrag (Rabatt): Die Abweichung entsteht nicht erst beim Zusammenführen
-		Version base = version(THIRD, booking("x", "s1", price(2000)));
-		Version mine = version(OWN, booking("x", "s1", price(2500)));
-		Version theirs = version(OTHER, booking("x", "s1", both(price(2000), paid(1500))));
-
-		Resolution resolution = POLICY.resolve(input(S1, base, mine, theirs, theirs));
-
-		assertEquals(booking("x", "s1", both(price(2500), paid(1500))), resolution.payload());
 		assertNull(resolution.note());
 	}
 
@@ -1617,8 +1578,7 @@ class BookingPolicyTest {
 	void unknownPaymentStatusIsUnmergedWithoutFailing() {
 		Version base = version(THIRD, booking("x", "s1", price(2000)));
 		ObjectNode voucher = booking("x", "s1", both(price(2000), paid(2000)));
-		// im alten Format ohne Liste: Neben einer Liste verwürfe die Umwandlung das Feld, dort sperrt nur die Inhaltsprüfung
-		// (KARV-199)
+		// im alten Format ohne Liste: Der unbekannte Zahlstatus wird zur Zahlart einer Zahlung, und die ist unlesbar
 		voucher.remove("payments");
 		voucher.put("paymentStatus", "VOUCHER");
 		Version mine = version(OWN, voucher);
@@ -1627,24 +1587,403 @@ class BookingPolicyTest {
 		Resolution resolution = POLICY.resolve(input(S1, base, mine, theirs, theirs));
 
 		assertEquals(Kind.UNMERGED, resolution.note().kind());
-		assertEquals(theirs.payload(), resolution.payload());
+		assertEquals(written(theirs.payload()), resolution.payload());
 	}
 
+	// <-- Zahlung und Preis
+
+	// Mehrere Zahlungen je Buchung (KARV-199) -->
+
+	private static Payment payment(String id, int amount, String date) {
+		return new Payment(id, PaymentStatus.CASH, amount, date == null ? null : LocalDate.parse(date));
+	}
+
+	private static Consumer<Booking> payments(Payment... payments) {
+		return b -> b.setPayments(List.of(payments));
+	}
+
+	private static final Payment V1 = payment("v1", 1000, "2026-12-01");
+	private static final Payment MINE_ADDED = payment("m1", 500, "2026-12-14");
+	private static final Payment THEIRS_ADDED = payment("a1", 700, "2026-12-15");
+	private static final Payment EARLIER = payment("y1", 300, "2026-12-10");
+
+	/** Dieselbe Buchung, wie v1.1 sie schrieb: höchstens eine Zahlung, in drei Feldern an der Buchung. */
+	private static ObjectNode oldFormat(ObjectNode booking) {
+		ObjectNode old = booking.deepCopy();
+		JsonNode payment = old.path("payments").path(0);
+		old.remove("payments");
+		old.put("paymentStatus", payment.path("method").asText("NONE"));
+		old.set("paidAmount", payment.get("amount"));
+		old.set("paymentDate", payment.get("date"));
+		return old;
+	}
+
+	private static List<String> paymentIds(ObjectNode payload) {
+		List<String> ids = new ArrayList<>();
+		payload.path("payments").forEach(payment -> ids.add(payment.get("id").asText()));
+		return ids;
+	}
+
+	/** Zwei Rechner wandeln dieselbe alte Buchung um und tragen je eine Zahlung nach: drei Zahlungen, nicht vier. */
 	@Test
-	@Disabled("KARV-199: Die Koppelregel entfällt; Aufgabe 5 entfernt Regel und Test")
-	void counterpartOfThePriceNoteIsTheVersionThatSetTheirPrice() {
-		Version base = version(THIRD, booking("x", "s1", price(2000)));
-		Version mine = version(OWN, booking("x", "s1", both(price(2000), paid(2000))));
-		Version priced = version(OTHER, booking("x", "s1", price(2500)));
-		Version theirs = version(THIRD, booking("x", "s1", both(price(2500), b -> b.setComment("Fenster"))));
+	void twoMachinesConvertSameOldBookingAndAddOne() {
+		Version base = version(THIRD, oldFormat(booking("x", "s1", payments(V1))));
+		Version mine = version(OWN, written(booking("x", "s1", payments(V1, MINE_ADDED))));
+		Version theirs = version(OTHER, written(booking("x", "s1", payments(V1, THEIRS_ADDED))));
 
-		Resolution resolution = POLICY.resolve(input(S1, base, mine, theirs, priced, theirs));
+		Resolution resolution = POLICY.resolve(input(S1, base, mine, theirs, theirs));
 
-		assertPriceNote(resolution, mine, 2000, 2500);
-		assertEquals(party(priced), resolution.note().other());
+		assertEquals(written(booking("x", "s1", payments(V1, MINE_ADDED, THEIRS_ADDED))), resolution.payload());
+		assertNull(resolution.note());
 	}
 
-	// <-- Koppelregel
+	/** Die andere Kasse speicherte noch im Format von v1.1; es zählt nur, was sie wirklich geändert hat. */
+	@Test
+	void oneSideStillOldFormat() {
+		Version base = version(THIRD, oldFormat(booking("x", "s1", payments(V1))));
+		Version mine = version(OWN, written(booking("x", "s1", payments(V1, MINE_ADDED))));
+		Version comment = version(OTHER,
+				oldFormat(booking("x", "s1", both(payments(V1), b -> b.setComment("Fenster")))));
+
+		Resolution onlyComment = POLICY.resolve(input(S1, base, mine, comment, comment));
+
+		assertEquals(written(booking("x", "s1", both(payments(V1, MINE_ADDED), b -> b.setComment("Fenster")))),
+				onlyComment.payload());
+		assertNull(onlyComment.note());
+
+		Payment corrected = payment("v1", 1200, "2026-12-01");
+		Version amount = version(OTHER, oldFormat(booking("x", "s1", payments(corrected))));
+
+		Resolution both = POLICY.resolve(input(S1, base, mine, amount, amount));
+
+		assertEquals(written(booking("x", "s1", payments(corrected, MINE_ADDED))), both.payload());
+		assertNull(both.note());
+	}
+
+	/** Beide Kassen kassierten noch mit v1.1: gleich ergibt eine Zahlung, verschieden einen Konflikt der Zahlung v1. */
+	@Test
+	void bothSidesOld() {
+		Version base = version(THIRD, oldFormat(booking("x", "s1")));
+		Version mine = version(OWN, oldFormat(booking("x", "s1", payments(V1))));
+		Version same = version(OTHER, oldFormat(booking("x", "s1", both(payments(V1), b -> b.setComment("Fenster")))));
+
+		Resolution equal = POLICY.resolve(input(S1, base, mine, same, same));
+
+		assertEquals(written(booking("x", "s1", both(payments(V1), b -> b.setComment("Fenster")))), equal.payload());
+		assertNull(equal.note());
+
+		Payment theirPayment = payment("v1", 1200, "2026-12-02");
+		Version theirs = version(OTHER, oldFormat(booking("x", "s1", payments(theirPayment))));
+
+		Resolution different = POLICY.resolve(input(S1, base, mine, theirs, theirs));
+
+		assertEquals(written(booking("x", "s1", payments(theirPayment))), different.payload());
+		ConflictNote note = different.note();
+		assertEquals(Kind.FIELDS, note.kind());
+		assertEquals(OWN, note.affected());
+		assertEquals(mine.id(), note.dropped());
+		assertEquals(List.of("payment:v1"), note.fields().stream().map(ConflictNote.FieldConflict::group).toList());
+		assertEquals(1000, note.fields().get(0).mine().at("/payments/0/amount").asInt());
+		assertEquals(1200, note.fields().get(0).theirs().at("/payments/0/amount").asInt());
+	}
+
+	/** Zwei Buchungen auf einem Sitz, beide mit einer Zahlung v1: Jede behält ihre, sie werden nie gleichgesetzt. */
+	@Test
+	void doubleSaleOfTwoBookingsKeepsEachPayment() {
+		Payment theirPayment = payment("v1", 1200, "2026-12-02");
+		Version mine = version(OWN, oldFormat(booking("m", "s1", payments(V1))));
+		Version theirs = version(OTHER, oldFormat(booking("t", "s1", payments(theirPayment))));
+
+		Resolution resolution = POLICY.resolve(input(S1, null, mine, theirs, theirs));
+
+		assertEquals(Kind.DOUBLE_SALE, resolution.note().kind());
+		assertEquals(written(booking("t", "s1", payments(theirPayment))), resolution.payload());
+		assertEquals(written(withoutPlace("m", payments(V1))), resolution.extra().get(0).payload());
+	}
+
+	/**
+	 * Beide Kassen verkaufen denselben freien Sitz, also dieselbe Buchung, und kassieren: Strittig ist nur der Kunde, die
+	 * Zahlungen bleiben beide, auch ohne gemeinsame Basis.
+	 */
+	@ParameterizedTest(name = "mit Basis: {0}")
+	@ValueSource(booleans = { true, false })
+	void doubleSaleKeepsBothPayments(boolean withBase) {
+		Version base = withBase ? version(THIRD, booking("x", "s1")) : null;
+		Version mine = version(OWN, booking("x", "s1", both(payments(MINE_ADDED), b -> b.setLastName("Meier"))));
+		Version theirs = version(OTHER, booking("x", "s1", both(payments(THEIRS_ADDED), b -> b.setLastName("Schulz"))));
+
+		Resolution resolution = POLICY.resolve(input(S1, base, mine, theirs, theirs));
+
+		assertEquals(List.of("m1", "a1"), paymentIds(resolution.payload()));
+		assertEquals("Schulz", resolution.payload().get("lastName").asText());
+		assertEquals(List.of("customer"),
+				resolution.note().fields().stream().map(ConflictNote.FieldConflict::group).toList());
+	}
+
+	/** Jedes Ergebnis mit Inhalt sperrt v1.1, gleich welche Regel es liefert und ob die Eingaben das Merkmal trugen. */
+	@Test
+	void resultCarriesRequires() {
+		Version base = version(THIRD, booking("x", "s1"));
+		Version edited = version(OWN, booking("x", "s1", b -> b.setComment("Fenster")));
+		Version otherEdit = version(OTHER, booking("x", "s1", b -> b.setLastName("Schulz")));
+		Version sold = version(OTHER, booking("t", "s1"));
+		Map<String, ConflictInput> inputs = new LinkedHashMap<>();
+		inputs.put("Regel 1", input(S1, base, edited, version(OTHER, edited.payload())));
+		inputs.put("Regel 2, neuer Verkauf", input(S1, null, edited, deletion(OTHER)));
+		inputs.put("Regel 2, andere Buchung", input(S1, base, deletion(OWN), sold, sold));
+		inputs.put("Regel 3", input(S1, null, edited, sold, sold));
+		inputs.put("Regel 4", input(S1, base, edited, otherEdit, otherEdit));
+
+		inputs.forEach((rule, input) -> {
+			Resolution resolution = POLICY.resolve(input);
+			assertFalse(resolution.deleted(), rule);
+			assertEquals(json("{\"requires\":[\"payments\"]}").get("requires"), resolution.payload().get("requires"), rule);
+		});
+
+		Resolution deleted = POLICY.resolve(input(S1, base, deletion(OWN), edited, edited));
+		assertTrue(deleted.deleted());
+		assertNull(deleted.payload());
+	}
+
+	/** Ein Merkmal, das dieses Programm nicht kennt, bleibt am Ergebnis: Die Auflösung muss damit warten. */
+	@Test
+	void unknownRequiresStaysOnTheResult() {
+		for (String requires : List.of("[\"x-neu\"]", "[1]", "\"x\"")) {
+			ObjectNode newer = booking("t", "s1");
+			newer.set("requires", json("{\"requires\":" + requires + "}").get("requires"));
+			Version theirs = version(OTHER, newer).withNewerContent(true);
+
+			Resolution resolution = POLICY.resolve(input(S1, null, version(OWN, booking("m", "s1")), theirs, theirs));
+
+			assertEquals(newer, resolution.payload());
+			assertTrue(ContentRules.GATE.isNewer(S1, resolution.payload()), requires);
+		}
+	}
+
+	/** Auch jede Zusatz-Änderung mit Inhalt trägt das Merkmal; eine Löschung bleibt ohne Inhalt. */
+	@Test
+	void extraChangesCarryRequires() {
+		Resolution parked = POLICY.resolve(input(S1, null, version(OWN, booking("m", "s1")), version(OTHER, booking("t", "s1"))));
+
+		assertEquals(written(withoutPlace("m", b -> {
+		})), parked.extra().get(0).payload());
+		assertEquals(S1, parked.extra().get(0).marks().movedFrom(), "die Umzugsangabe bleibt");
+
+		TrailFixture world = new TrailFixture();
+		Version base = world.claim(S1, world.version(THIRD, null, TrailFixture.booking("x", "s1")));
+		world.claim(S1, world.version(OTHER, "save-b", base, null, TrailFixture.to(S3)));
+		Version arrived = world.claim(S3, world.version(OTHER, "save-b", null, TrailFixture.booking("x", "s3"),
+				TrailFixture.from(S1)));
+		Version mine = world.beside(S1, world.version(OWN, base, null));
+
+		Resolution cancelled = POLICY.resolve(world.input(S1, base, List.of(mine), siblings(Map.entry(S3, arrived))));
+
+		assertEquals(List.of(deletionOf(S3, arrived)), cancelled.extra());
+	}
+
+	/**
+	 * Regel 4 mit informierter Absicht: Basis {@code [v1]}, die Auflösung ergänzte Y, "Meine" baut darauf auf und ergänzt M,
+	 * "Deren" ist älter und ergänzte T. Y fehlt "Deren" nur, weil sie älter ist: Alle vier Zahlungen bleiben, gleich
+	 * welche Seite auf der Auflösung aufbaut.
+	 */
+	@ParameterizedTest(name = "Meine baut auf der Auflösung auf: {0}")
+	@ValueSource(booleans = { true, false })
+	void informedPaymentKeepsThePaymentOfTheResolution(boolean ownInformed) {
+		TrailFixture world = new TrailFixture();
+		UnitKey mia = TrailFixture.unassigned("m");
+		String informed = ownInformed ? OWN : OTHER;
+		String stale = ownInformed ? OTHER : OWN;
+		Version m0 = world.claim(mia, world.version(THIRD, null, TrailFixture.withoutPlace("m", payments(V1))));
+		Version removal = world.claim(mia, world.version(informed, m0, null, TrailFixture.to(S1)));
+		ObjectNode resolved = TrailFixture.withoutPlace("m", payments(V1, EARLIER));
+		ObjectNode added = TrailFixture.withoutPlace("m", payments(V1, EARLIER, MINE_ADDED));
+		ObjectNode older = TrailFixture.withoutPlace("m", payments(V1, THEIRS_ADDED));
+		ConflictInput input;
+		if (ownInformed) {
+			world.claim(mia, world.version(stale, removal, older, VersionMarks.RESOLUTION));
+			world.beside(mia, world.version(stale, m0, older));
+			Version revival = world.beside(mia, world.version(informed, removal, resolved, VersionMarks.RESOLUTION));
+			Version edit = world.beside(mia, world.version(informed, revival, added));
+			input = world.input(mia, m0, List.of(revival, edit));
+		} else {
+			Version revival = world.claim(mia, world.version(informed, removal, resolved, VersionMarks.RESOLUTION));
+			world.claim(mia, world.version(informed, revival, added));
+			Version edit = world.beside(mia, world.version(stale, m0, older));
+			Version merged = world.beside(mia, world.version(stale, edit, older, VersionMarks.RESOLUTION));
+			input = world.input(mia, m0, List.of(merged));
+		}
+
+		Resolution resolution = POLICY.resolve(input);
+
+		assertEquals(List.of("v1", "y1", "m1", "a1"), paymentIds(resolution.payload()));
+		assertNull(resolution.note());
+	}
+
+	/** E6: Beide setzten die Buchung auf denselben Sitz und trugen je eine Zahlung ein; am Ziel bleiben beide. */
+	@Test
+	void sameArrivalKeepsPaymentsOfBothSides() {
+		TrailFixture world = new TrailFixture();
+		Version seated = world.claim(S3, world.version(THIRD, null, oldFormat(TrailFixture.booking("m", "s3", payments(V1)))));
+		world.claim(S3, world.version(OTHER, "save-a", seated, null, TrailFixture.to(S1)));
+		world.beside(S3, world.version(OWN, "save-b", seated, null, TrailFixture.to(S1)));
+		world.claim(S1, world.version(OTHER, "save-a", null, TrailFixture.booking("m", "s1", payments(V1, THEIRS_ADDED)),
+				TrailFixture.from(S3)));
+		Version arrival = world.beside(S1, world.version(OWN, "save-b", null,
+				TrailFixture.booking("m", "s1", payments(V1, MINE_ADDED)), TrailFixture.from(S3)));
+
+		Resolution resolution = POLICY.resolve(world.input(S1, null, List.of(arrival)));
+
+		assertEquals(written(TrailFixture.booking("m", "s1", payments(V1, MINE_ADDED, THEIRS_ADDED))), resolution.payload());
+		assertNull(resolution.note());
+		assertEquals(List.of(), resolution.extra());
+	}
+
+	/** Zieht die andere Kasse die Buchung um, kommen eigene Zahlung und fremder Preis am Ziel zusammen an. */
+	@Test
+	void paymentMovesAlongWithAForeignMove() {
+		TrailFixture world = new TrailFixture();
+		Version seated = world.claim(S3, world.version(THIRD, null, TrailFixture.booking("m", "s3", both(price(2000), payments(V1)))));
+		world.claim(S3, world.version(OTHER, "save-a", seated, null, TrailFixture.to(S1)));
+		Version arrived = world.claim(S1, world.version(OTHER, "save-a", null,
+				TrailFixture.booking("m", "s1", both(price(2500), payments(V1, THEIRS_ADDED))), TrailFixture.from(S3)));
+		Version mine = world.beside(S3, world.version(OWN, seated,
+				TrailFixture.booking("m", "s3", both(price(2000), payments(V1, MINE_ADDED)))));
+
+		Resolution resolution = POLICY.resolve(world.input(S3, seated, List.of(mine), siblings(Map.entry(S1, arrived))));
+
+		assertTrue(resolution.deleted(), "die Quelle ist geräumt");
+		assertEquals(
+				written(TrailFixture.booking("m", "s1", both(price(2500), payments(V1, MINE_ADDED, THEIRS_ADDED)))),
+				extraAt(resolution, S1).payload());
+		assertNull(resolution.note());
+	}
+
+	/** Ohne lesbare Spur ({@code transfer}): Die eigene Zahlung geht auf die Kopie über, deren Preis und Zahlung bleiben. */
+	@Test
+	void transferKeepsPaymentsOfBothSides() {
+		Version base = version(THIRD, booking("m", "s1", both(price(2000), payments(V1))));
+		Version mine = version(OWN, booking("m", "s1", both(price(2000), payments(V1, MINE_ADDED))));
+		Version theirs = version(OTHER, booking("t", "s1"));
+		Version copy = version(OTHER, booking("m", "s2", both(price(2500), payments(V1, THEIRS_ADDED))));
+
+		Resolution resolution = POLICY.resolve(input(S1, base, mine, theirs, siblings(Map.entry(S2, copy)), theirs));
+
+		assertEquals(written(booking("m", "s2", both(price(2500), payments(V1, MINE_ADDED, THEIRS_ADDED)))),
+				extraAt(resolution, S2).payload());
+		assertNull(resolution.note());
+	}
+
+	/** Eine Lage der Normalform: baut die Eingabe, wobei {@code form} die Fassungen liefert, die umgeformt sein können. */
+	private enum FormCase {
+		/** Storno gegen eine Fassung, die gegenüber der Basis unverändert ist: kein Vermerk. */
+		CANCELLED {
+			@Override
+			ConflictInput input(UnaryOperator<ObjectNode> form) {
+				TrailFixture world = new TrailFixture();
+				ObjectNode content = TrailFixture.booking("m", "s1", payments(V1));
+				Version base = world.claim(S1, world.version(THIRD, null, form.apply(content)));
+				world.claim(S1, world.version(OTHER, base, content));
+				Version mine = world.beside(S1, world.version(OWN, base, null));
+				return world.input(S1, base, List.of(mine));
+			}
+
+			@Override
+			void check(Resolution resolution) {
+				assertTrue(resolution.deleted());
+				assertNull(resolution.note(), "die andere Seite hat nichts geändert");
+			}
+		},
+		/** Die geparkte Kopie ist unverändert (E13): Sie fällt weg. */
+		PARKED_UNCHANGED {
+			@Override
+			ConflictInput input(UnaryOperator<ObjectNode> form) {
+				TrailFixture world = new TrailFixture();
+				Version base = world.claim(S1, world.version(THIRD, null, TrailFixture.booking("m", "s1", payments(V1))));
+				world.claim(S1, world.version(OTHER, base, TrailFixture.booking("t", "s1"), VersionMarks.RESOLUTION));
+				Version mine = world.beside(S1, world.version(OWN, base, null));
+				UnitKey unit = TrailFixture.unassigned("m");
+				Version parked = world.claim(unit, world.version(THIRD, null,
+						form.apply(TrailFixture.withoutPlace("m", payments(V1))), VersionMarks.RESOLUTION.withMovedFrom(S1)));
+				return world.input(S1, base, List.of(mine), siblings(Map.entry(unit, parked)));
+			}
+
+			@Override
+			void check(Resolution resolution) {
+				assertEquals("t", resolution.payload().get("id").asText());
+				assertEquals(1, resolution.extra().size());
+				assertEquals(TrailFixture.unassigned("m"), resolution.extra().get(0).unit());
+				assertTrue(resolution.extra().get(0).deleted());
+			}
+		},
+		/** Der Träger hat den Inhalt schon: keine Zusatz-Änderung. */
+		CONTENT_CHANGE {
+			@Override
+			ConflictInput input(UnaryOperator<ObjectNode> form) {
+				TrailFixture world = new TrailFixture();
+				Version base = world.claim(S3, world.version(THIRD, null, form.apply(TrailFixture.booking("m", "s3", payments(V1)))));
+				world.claim(S3, world.version(OTHER, "save-a", base, null, TrailFixture.to(S1)));
+				Version arrived = world.claim(S1, world.version(OTHER, "save-a", null,
+						form.apply(TrailFixture.booking("m", "s1", payments(V1))), TrailFixture.from(S3)));
+				Version mine = world.beside(S3, world.version(OWN, base, TrailFixture.booking("m", "s3", payments(V1))));
+				return world.input(S3, base, List.of(mine), siblings(Map.entry(S1, arrived)));
+			}
+
+			@Override
+			void check(Resolution resolution) {
+				assertTrue(resolution.deleted());
+				assertEquals(List.of(), resolution.extra(), "am Ziel ist nichts zu schreiben");
+				assertNull(resolution.note());
+			}
+		},
+		/** Die Kopie ohne lesbare Spur hat den Inhalt schon: keine Zusatz-Änderung. */
+		TRANSFER {
+			@Override
+			ConflictInput input(UnaryOperator<ObjectNode> form) {
+				TrailFixture world = new TrailFixture();
+				Version base = world.version(THIRD, null, form.apply(TrailFixture.booking("m", "s1", payments(V1))));
+				Version mine = world.version(OWN, base, TrailFixture.booking("m", "s1", payments(V1)));
+				Version theirs = world.version(OTHER, base, form.apply(TrailFixture.booking("t", "s1")));
+				Version copy = world.version(OTHER, null, form.apply(TrailFixture.booking("m", "s2", payments(V1))));
+				return BookingPolicyTest.input(S1, base, mine, theirs, siblings(Map.entry(S2, copy)), theirs);
+			}
+
+			@Override
+			void check(Resolution resolution) {
+				assertEquals(List.of(), resolution.extra(), "auf der Kopie ist nichts zu schreiben");
+				assertNull(resolution.note());
+			}
+		};
+
+		abstract ConflictInput input(UnaryOperator<ObjectNode> form);
+
+		abstract void check(Resolution resolution);
+	}
+
+	/** Das Format und das Merkmal sind keine Änderung: Jede Lage entscheidet wie bei gleichen Inhalten. */
+	@ParameterizedTest
+	@EnumSource(FormCase.class)
+	void formAndRequiresAreNoDifference(FormCase given) {
+		Resolution same = POLICY.resolve(given.input(ObjectNode::deepCopy));
+		given.check(same);
+
+		assertEquals(same, POLICY.resolve(given.input(BookingPolicyTest::oldFormat)), "im Format von v1.1");
+		assertEquals(same, POLICY.resolve(given.input(BookingPolicyTest::written)), "mit requires");
+	}
+
+	/** Die Eingaben gehören dem Speicher: Die Normalform arbeitet auf Kopien. */
+	@Test
+	void normalFormLeavesTheInputsUnchanged() {
+		Version base = version(THIRD, oldFormat(booking("x", "s1", payments(V1))));
+		Version mine = version(OWN, written(booking("x", "s1", payments(V1, MINE_ADDED))));
+		Version theirs = version(OTHER, oldFormat(booking("x", "s1", b -> b.setComment("Fenster"))));
+		List<ObjectNode> before = Stream.of(base, mine, theirs).map(version -> version.payload().deepCopy()).toList();
+
+		POLICY.resolve(input(S1, base, mine, theirs, theirs));
+
+		assertEquals(before, Stream.of(base, mine, theirs).map(Version::payload).toList());
+	}
+
+	// <-- Mehrere Zahlungen je Buchung
 
 	// Regel 4 mit informierter Absicht (KARV-98, Spec Abschnitt 1b) -->
 
@@ -1754,10 +2093,10 @@ class BookingPolicyTest {
 		Resolution resolution = given.resolve(Map.of());
 
 		assertFalse(resolution.deleted());
-		assertEquals(given.theirs.payload(), resolution.payload());
+		assertEquals(written(given.theirs.payload()), resolution.payload());
 		assertEquals(1, resolution.extra().size(), resolution.extra().toString());
 		Change parked = extraAt(resolution, given.parkedUnit);
-		assertEquals(BookingPolicy.withoutPlace(given.mine.payload()), parked.payload());
+		assertEquals(written(BookingPolicy.withoutPlace(given.mine.payload())), parked.payload());
 		assertEquals(List.of(), parked.parents());
 		assertEquals(given.s1, parked.marks().movedFrom());
 		ConflictNote note = resolution.note();
@@ -1777,7 +2116,7 @@ class BookingPolicyTest {
 
 		Resolution resolution = given.resolve(siblings(Map.entry(given.parkedUnit, alive)));
 
-		assertEquals(given.theirs.payload(), resolution.payload());
+		assertEquals(written(given.theirs.payload()), resolution.payload());
 		assertTrue(resolution.extra().isEmpty(), resolution.extra().toString());
 		assertEquals(Kind.DOUBLE_SALE, resolution.note().kind());
 		assertEquals(given.parkedUnit, resolution.note().moved());
@@ -1804,7 +2143,7 @@ class BookingPolicyTest {
 
 		Resolution resolution = given.resolve(Map.of());
 
-		assertSame(given.theirs.payload(), resolution.payload());
+		assertEquals(written(given.theirs.payload()), resolution.payload());
 		assertEquals(given.s1, extraAt(resolution, given.parkedUnit).marks().movedFrom());
 		assertEquals(Kind.DOUBLE_SALE, resolution.note().kind());
 	}
@@ -1816,7 +2155,7 @@ class BookingPolicyTest {
 
 		Resolution resolution = given.resolve(Map.of());
 
-		assertEquals(given.theirs.payload(), resolution.payload());
+		assertEquals(written(given.theirs.payload()), resolution.payload());
 		assertTrue(resolution.extra().isEmpty(), resolution.extra().toString());
 		assertEquals(Kind.UNMERGED, resolution.note().kind());
 		assertEquals(TrailFixture.OWN, resolution.note().affected());
@@ -1832,7 +2171,7 @@ class BookingPolicyTest {
 		Resolution resolution = given.resolve(Map.of());
 
 		assertFalse(resolution.deleted());
-		assertEquals(given.theirs.payload(), resolution.payload());
+		assertEquals(written(given.theirs.payload()), resolution.payload());
 		assertEquals(Kind.DOUBLE_SALE, resolution.note().kind());
 		assertEquals(given.s1, extraAt(resolution, given.parkedUnit).marks().movedFrom());
 		assertEquals(given.mine.id(), resolution.note().dropped());
@@ -1847,7 +2186,7 @@ class BookingPolicyTest {
 		Resolution resolution = given.resolve(Map.of());
 
 		assertFalse(resolution.deleted());
-		assertSame(given.theirs.payload(), resolution.payload());
+		assertEquals(written(given.theirs.payload()), resolution.payload());
 		assertEquals(Kind.DOUBLE_SALE, resolution.note().kind());
 		assertEquals(given.s1, extraAt(resolution, given.parkedUnit).marks().movedFrom());
 	}
@@ -1860,7 +2199,7 @@ class BookingPolicyTest {
 		Resolution resolution = given.resolve(Map.of());
 
 		assertFalse(resolution.deleted());
-		assertEquals(given.theirs.payload(), resolution.payload());
+		assertEquals(written(given.theirs.payload()), resolution.payload());
 		assertTrue(resolution.extra().isEmpty(), resolution.extra().toString());
 		assertNull(resolution.note());
 	}
@@ -1877,7 +2216,7 @@ class BookingPolicyTest {
 		Resolution resolution = given.resolve(Map.of());
 
 		assertFalse(resolution.deleted());
-		assertEquals(given.theirs.payload(), resolution.payload());
+		assertEquals(written(given.theirs.payload()), resolution.payload());
 		assertTrue(resolution.extra().isEmpty(), resolution.extra().toString());
 		assertEquals(Kind.DELETE_WINS, resolution.note().kind());
 		assertEquals(TrailFixture.OWN, resolution.note().affected());
@@ -1899,7 +2238,7 @@ class BookingPolicyTest {
 		Resolution resolution = new BookingPolicy().resolve(world.input(s1, null, List.of(arrival)));
 
 		assertFalse(resolution.deleted());
-		assertEquals(theirs.payload(), resolution.payload());
+		assertEquals(written(theirs.payload()), resolution.payload());
 		assertEquals(s3, extraAt(resolution, TrailFixture.unassigned("m")).marks().movedFrom());
 	}
 
@@ -1921,7 +2260,7 @@ class BookingPolicyTest {
 		Resolution resolution = new BookingPolicy().resolve(world.input(s1, base, List.of(merged)));
 
 		assertFalse(resolution.deleted());
-		assertEquals(overwritten.payload(), resolution.payload());
+		assertEquals(written(overwritten.payload()), resolution.payload());
 		assertTrue(resolution.extra().isEmpty(), resolution.extra().toString());
 		assertNull(resolution.note());
 	}
@@ -1935,7 +2274,7 @@ class BookingPolicyTest {
 		Resolution resolution = given.resolve(Map.of());
 
 		assertFalse(resolution.deleted());
-		assertEquals(given.theirs.payload(), resolution.payload());
+		assertEquals(written(given.theirs.payload()), resolution.payload());
 		assertTrue(resolution.extra().isEmpty(), resolution.extra().toString());
 		assertNull(resolution.note());
 	}
@@ -1949,7 +2288,7 @@ class BookingPolicyTest {
 		Resolution resolution = given.resolve(Map.of());
 
 		assertFalse(resolution.deleted());
-		assertEquals(given.theirs.payload(), resolution.payload());
+		assertEquals(written(given.theirs.payload()), resolution.payload());
 		assertTrue(resolution.extra().isEmpty(), resolution.extra().toString());
 		assertEquals(Kind.UNMERGED, resolution.note().kind());
 		assertEquals(TrailFixture.OWN, resolution.note().affected());
@@ -1983,7 +2322,7 @@ class BookingPolicyTest {
 		Resolution resolution = given.resolve(Map.of());
 
 		assertFalse(resolution.deleted());
-		assertEquals(given.theirs.payload(), resolution.payload());
+		assertEquals(written(given.theirs.payload()), resolution.payload());
 		assertTrue(resolution.extra().isEmpty(), resolution.extra().toString());
 		assertEquals(Kind.UNMERGED, resolution.note().kind());
 		assertEquals(TrailFixture.OWN, resolution.note().affected());
@@ -2008,7 +2347,7 @@ class BookingPolicyTest {
 		Resolution resolution = new BookingPolicy().resolve(world.input(s1, base, List.of(moved)));
 
 		assertFalse(resolution.deleted());
-		assertEquals(theirs.payload(), resolution.payload());
+		assertEquals(written(theirs.payload()), resolution.payload());
 		assertTrue(resolution.extra().isEmpty(), resolution.extra().toString());
 		assertNull(resolution.note());
 	}
@@ -2034,7 +2373,7 @@ class BookingPolicyTest {
 		Resolution resolution = new BookingPolicy().resolve(world.input(s1, base, List.of(mine)));
 
 		assertFalse(resolution.deleted());
-		assertEquals(theirs.payload(), resolution.payload());
+		assertEquals(written(theirs.payload()), resolution.payload());
 		assertEquals("Rollstuhl", extraAt(resolution, s2).payload().get("comment").asText());
 		assertNull(resolution.note());
 	}
@@ -2096,7 +2435,7 @@ class BookingPolicyTest {
 
 		Resolution resolution = new BookingPolicy().resolve(world.input(s1, base, List.of(merged)));
 
-		assertEquals(resold.payload(), resolution.payload());
+		assertEquals(written(resold.payload()), resolution.payload());
 		assertTrue(resolution.extra().isEmpty(), resolution.extra().toString());
 		assertNull(resolution.note());
 	}
@@ -2118,7 +2457,7 @@ class BookingPolicyTest {
 
 		Resolution resolution = new BookingPolicy().resolve(world.input(s1, base, List.of(merged)));
 
-		assertEquals(resold.payload(), resolution.payload());
+		assertEquals(written(resold.payload()), resolution.payload());
 		assertEquals(s1, extraAt(resolution, TrailFixture.unassigned("m")).marks().movedFrom());
 		assertEquals(Kind.DOUBLE_SALE, resolution.note().kind());
 		assertEquals(merged.id(), resolution.note().dropped());
@@ -2144,11 +2483,11 @@ class BookingPolicyTest {
 		Resolution resolution = new BookingPolicy()
 				.resolve(world.input(s1, base, List.of(mine), siblings(Map.entry(s3, arrived))));
 
-		assertEquals(theirs.payload(), resolution.payload());
+		assertEquals(written(theirs.payload()), resolution.payload());
 		assertEquals(2, resolution.extra().size(), resolution.extra().toString());
 		assertEquals(deletionOf(s3, arrived), extraAt(resolution, s3));
 		Change parked = extraAt(resolution, TrailFixture.unassigned("m"));
-		assertEquals(BookingPolicy.withoutPlace(mine.payload()), parked.payload());
+		assertEquals(written(BookingPolicy.withoutPlace(mine.payload())), parked.payload());
 		assertEquals(s1, parked.marks().movedFrom());
 		assertEquals(Kind.DELETE_WINS, resolution.note().kind());
 		assertEquals(TrailFixture.OTHER, resolution.note().affected());

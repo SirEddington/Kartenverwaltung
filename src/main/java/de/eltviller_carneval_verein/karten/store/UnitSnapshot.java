@@ -41,6 +41,11 @@ public record UnitSnapshot(UnitKey unit, VersionId version, UnitState.Status sta
 				version.newerContent());
 	}
 
+	/** Derselbe Stand mit anderem Inhalt, für den Vergleich in einer Konfliktstrategie. */
+	public UnitSnapshot withPayload(ObjectNode payload) {
+		return new UnitSnapshot(unit, version, status, deleted, payload, contentLocked);
+	}
+
 	/** Ob die Einheit lebt: Sie hat eine aktuelle Version, und die ist keine Löschung. */
 	public boolean isLive() {
 		return version != null && !deleted;

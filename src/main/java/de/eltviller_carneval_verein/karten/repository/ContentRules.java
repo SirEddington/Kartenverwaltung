@@ -61,7 +61,8 @@ public final class ContentRules implements ContentGate {
 				&& (unknownPaymentStatus(payload.get(PAYMENT_STATUS)) || malformedPayments(payload.get(BookingPayments.PAYMENTS)));
 	}
 
-	private static boolean unknownPaymentStatus(JsonNode value) {
+	/** Ob der alte Zahlstatus ein Wert ist, den dieses Programm nicht kennt; fehlend und {@code null} sind bekannt. */
+	static boolean unknownPaymentStatus(JsonNode value) {
 		if (value == null || value.isNull()) {
 			return false;
 		}

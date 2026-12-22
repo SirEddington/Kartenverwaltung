@@ -51,7 +51,7 @@ final class HeadRequires {
 	}
 
 	/** Die Merkmale in {@code requires} des Inhalts; leer ohne Inhalt. */
-	private static Set<String> features(ObjectNode headPayload) {
+	static Set<String> features(ObjectNode headPayload) {
 		return headPayload == null ? Set.of() : Requires.features(headPayload.get(Requires.KEY));
 	}
 
@@ -145,6 +145,8 @@ final class HeadRequires {
 			}
 		}
 		boolean first = headChange != null && !revived && !features(headChange.payload()).isEmpty();
+		// derzeit über adjust nicht erreichbar: Wer cashRegisters verliert, löscht eine Kasse, und damit ist payments gesetzt;
+		// der Zweig bleibt für ein Merkmal, das wieder wegfallen kann
 		boolean last = headChange != null && !revived && !first && losing;
 		List<Change> result = new ArrayList<>(changes.size() + 1);
 		if (first) {

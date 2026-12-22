@@ -7,7 +7,6 @@ import java.util.Map;
 import java.util.Set;
 import java.util.logging.Logger;
 
-import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 
 import de.eltviller_carneval_verein.karten.store.Change;
@@ -38,9 +37,13 @@ import de.eltviller_carneval_verein.karten.store.VersionMarks;
  * ({@link #cancelledAnotherBooking}).</li>
  * <li>Verschiedene Buchungen auf dem Sitz: entschieden danach, wer die Buchung der Basis trägt, siehe
  * {@link #otherBooking}.</li>
- * <li>Gleiche Buchung: Dreiwegevergleich je Feldgruppe ({@link FieldGroups#booking()}) mit der Koppelregel für Zahlung
- * und Preis ({@link #mergeBooking}).</li>
+ * <li>Gleiche Buchung: Dreiwegevergleich je Feldgruppe ({@link FieldGroups#booking()}), bei den Zahlungen je Zahlung
+ * ({@link FieldMerge#merge}). Zahlung und Preis sind getrennte Gruppen; ein abweichender Betrag ist kein Konflikt.</li>
  * </ol>
+ * Alle Regeln vergleichen in der Normalform ({@link BookingPayments#normalized(ConflictInput)}, KARV-199): Ob ein Inhalt
+ * noch im Format von v1.1 steht oder schon {@code requires} trägt, ist kein Unterschied. Geschrieben wird immer das neue
+ * Format mit dem Merkmal {@code payments} ({@link BookingPayments#withRequires(Resolution)}).
+ * <p>
  * Die Regeln 1 bis 4 erreichen Umzüge nur noch, wenn die Spur sie nicht entscheiden konnte (eine Version darauf ist
  * unlesbar). Eine Buchungs-ID lebt danach nie in zwei Einheiten zugleich. Ein unlesbares oder gesperrtes "Deren" führt nicht zu
  * UNMERGED, sondern zum Doppelverkauf (K1): Die eigene Buchung weicht "ohne Platz" aus, statt zu verschwinden; außer auf
@@ -60,22 +63,14 @@ public final class BookingPolicy implements ConflictPolicy {
 	static final List<String> PLACE = List.of(SEAT_ID, ROW_LABEL, TABLE_NUMBER, SEAT_NUMBER);
 	/** Die Feldgruppe "Platz". */
 	static final String PLACE_GROUP = "place";
-	/** Die Feldgruppe "Zahlung" der Koppelregel ({@link #mergeBooking}). */
-	private static final String PAYMENT_GROUP = "payment";
-	/** Die Feldgruppe "Preis" der Koppelregel; sie besteht nur aus dem gleichnamigen Feld. */
-	private static final String PRICE = "price";
-	private static final String PAYMENT_STATUS = "paymentStatus";
-	private static final String PAID_AMOUNT = "paidAmount";
-	private static final List<String> PAID_AMOUNT_ONLY = List.of(PAID_AMOUNT);
-	/**
-	 * Die Zahlstatus, die als bezahlt gelten; wie {@code PaymentStatus.isPaid()}, die Regel kennt das Modell nicht (ein Test
-	 * gleicht beide ab).
-	 */
-	static final Set<String> PAID_STATUSES = Set.of("CASH", "CARD", "TRANSFER");
 
 	@Override
 	public Resolution resolve(ConflictInput given) {
-		ConflictInput input = withBaseFromChain(given);
+		return BookingPayments.withRequires(decide(withBaseFromChain(BookingPayments.normalized(given))));
+	}
+
+	/** Die Regeln in ihrer Reihenfolge (siehe Klasse), auf Inhalten in der Normalform. */
+	private static Resolution decide(ConflictInput input) {
 		Resolution resolution = moves(input);
 		if (resolution == null) {
 			resolution = PolicyRules.equal(input);
@@ -306,9 +301,12 @@ public final class BookingPolicy implements ConflictPolicy {
 		return mergeBooking(resolved, mine, theirs);
 	}
 
-	/** Eine Kopie von {@code side}, in der jede Feldgruppe, die sie gegenüber {@code base} nicht änderte, die von {@code resolved} ist. */
+	/**
+	 * Eine Kopie von {@code side}, in der jede Feldgruppe, die sie gegenüber {@code base} nicht änderte, die von
+	 * {@code resolved} ist; bei den Zahlungen gilt das je Zahlung, auch für eine, die erst die Auflösung ergänzte.
+	 */
 	private static ObjectNode unchangedTaken(ObjectNode side, ObjectNode base, ObjectNode resolved) {
-		return FieldMerge.merge(base, resolved, side, FieldGroups.booking()).merged();
+		return mergeBooking(base, resolved, side).merged();
 	}
 
 	/**
@@ -435,78 +433,12 @@ public final class BookingPolicy implements ConflictPolicy {
 	}
 
 	/**
-	 * Der Dreiwegevergleich je Feldgruppe ({@link FieldMerge#merge}) mit der Koppelregel für Zahlung und Preis: Hat die
-	 * eine Seite gegenüber der Basis nur die Gruppe "Zahlung" geändert und dabei zum eigenen Preis kassiert
-	 * ({@link #paidAtOwnPrice}), die andere nur die Gruppe "Preis", ist das Ergebnis bezahlt und weicht sein gezahlter
-	 * Betrag vom Preis ab (ein leerer Preis, also der Standardpreis der Vorstellung, zählt als abweichend: die Einheit kennt
-	 * ihn nicht), wird die Gruppe "Preis" strittig wie ein
-	 * gewöhnlicher Feldkonflikt: Es gilt der Preis von "Deren", die Gruppe kommt mit beiden Ständen zu den Konflikten. Die
-	 * Zahlung bleibt so in jedem Fall stehen. Ist "Preis" schon strittig, oder hat eine Seite beide Gruppen geändert, bleibt
-	 * es beim gewöhnlichen Vergleich; ein älterer Stand ohne gezahlten Betrag kennt keine Abweichung.
+	 * Der Dreiwegevergleich zweier Fassungen einer Buchung ({@link FieldMerge#merge} mit {@link FieldGroups#booking()}).
 	 *
 	 * @param base der Inhalt der Basis; {@code null} gilt als leeres Objekt
 	 */
 	static FieldMerge.Result mergeBooking(ObjectNode base, ObjectNode mine, ObjectNode theirs) {
-		Map<String, List<String>> groups = FieldGroups.booking();
-		FieldMerge.Result result = FieldMerge.merge(base, mine, theirs, groups);
-		if (result.conflicts().stream().anyMatch(conflict -> conflict.group().equals(PRICE))) {
-			return result;
-		}
-		ObjectNode before = FieldMerge.orEmpty(base);
-		List<String> payment = groups.get(PAYMENT_GROUP);
-		List<String> price = groups.get(PRICE);
-		boolean minePays = !FieldMerge.same(mine, before, payment);
-		boolean minePrices = !FieldMerge.same(mine, before, price);
-		boolean theirsPay = !FieldMerge.same(theirs, before, payment);
-		boolean theirsPrice = !FieldMerge.same(theirs, before, price);
-		ObjectNode payer;
-		if (minePays && !minePrices && theirsPrice && !theirsPay) {
-			payer = mine;
-		} else if (theirsPay && !theirsPrice && minePrices && !minePays) {
-			payer = theirs;
-		} else {
-			return result;
-		}
-		ObjectNode merged = result.merged();
-		if (!paidAtOwnPrice(payer, before) || !isPaid(merged) || !amountDiffersFromPrice(merged)) {
-			return result;
-		}
-		FieldMerge.copyFields(merged, theirs, price); // merged ist schon eine eigene Kopie
-		List<FieldConflict> conflicts = new ArrayList<>(result.conflicts());
-		conflicts.add(new FieldConflict(PRICE, FieldMerge.slice(mine, price), FieldMerge.slice(theirs, price)));
-		return new FieldMerge.Result(merged, List.copyOf(conflicts));
-	}
-
-	/**
-	 * Ob die Zahlungsseite zum eigenen Preis kassiert hat: Sie hat den gezahlten Betrag gegenüber der Basis gesetzt, und er
-	 * passte bei ihr zum Preis (ein leerer Preis zählt als passend, die Einheit kennt den Standardpreis nicht). Ein bloßer
-	 * Wechsel der Zahlart oder ein eigener Betrag (Rabatt) erzeugt die Abweichung nicht erst beim Zusammenführen.
-	 */
-	private static boolean paidAtOwnPrice(ObjectNode payer, ObjectNode base) {
-		if (FieldMerge.same(payer, base, PAID_AMOUNT_ONLY)) {
-			return false;
-		}
-		Long amount = cents(payer, PAID_AMOUNT);
-		Long price = cents(payer, PRICE);
-		return amount == null || price == null || price.equals(amount);
-	}
-
-	/** Ob der Zahlstatus eine bezahlte Zahlart ist; ein unbekannter Wert (etwa aus einer neueren App) zählt nicht. */
-	private static boolean isPaid(ObjectNode booking) {
-		JsonNode status = booking.get(PAYMENT_STATUS);
-		return status != null && status.isTextual() && PAID_STATUSES.contains(status.asText());
-	}
-
-	/** Ob ein gezahlter Betrag eingetragen ist und vom Preis abweicht; ein leerer Preis zählt als abweichend. */
-	private static boolean amountDiffersFromPrice(ObjectNode booking) {
-		Long amount = cents(booking, PAID_AMOUNT);
-		return amount != null && !amount.equals(cents(booking, PRICE));
-	}
-
-	/** Ein Betrag in Cent; {@code null}, wenn das Feld fehlt, leer oder keine Zahl ist. */
-	private static Long cents(ObjectNode booking, String field) {
-		JsonNode value = booking.get(field);
-		return value != null && value.isNumber() ? value.asLong() : null;
+		return FieldMerge.merge(base, mine, theirs, FieldGroups.booking());
 	}
 
 	/**

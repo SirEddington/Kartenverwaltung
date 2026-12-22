@@ -59,6 +59,12 @@ public record Version(int format, VersionId id, List<VersionId> parents, String 
 				seen, marks, newerContent);
 	}
 
+	/** Dieselbe Version mit anderem Inhalt, für den Vergleich in einer Konfliktstrategie; nie zum Schreiben. */
+	public Version withPayload(ObjectNode payload) {
+		return new Version(format, id, parents, machine, machineName, operator, at, saveId, deleted, payload, conflict,
+				seen, marks, newerContent);
+	}
+
 	/** Eine Version ohne Konfliktvermerk und ohne gelesene Listen. */
 	public Version(int format, VersionId id, List<VersionId> parents, String machine, String machineName,
 			String operator, Instant at, String saveId, boolean deleted, ObjectNode payload) {

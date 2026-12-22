@@ -24,8 +24,8 @@ public final class EventHeadPolicy implements ConflictPolicy {
 	public Resolution resolve(ConflictInput input) {
 		Set<String> required = new TreeSet<>();
 		for (Version side : new Version[] { input.mine(), input.theirs() }) {
-			if (!side.deleted() && side.payload() != null) {
-				required.addAll(Requires.features(side.payload().get(Requires.KEY)));
+			if (!side.deleted()) {
+				required.addAll(HeadRequires.features(side.payload()));
 			}
 		}
 		required.retainAll(Requires.KNOWN);

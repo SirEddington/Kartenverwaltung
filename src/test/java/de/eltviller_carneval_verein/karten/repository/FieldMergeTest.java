@@ -226,6 +226,231 @@ class FieldMergeTest {
 		assertSame(first, FieldMerge.introducedByConflict(List.of(first, second), FieldGroups.booking(), disputed.conflicts()));
 	}
 
+	// Zahlungen je Kennung (KARV-199), je Zeile der Tabelle im Spec ein Test -->
+
+	/** Eine Barzahlung ohne Datum. */
+	private static String pay(String id, int amount) {
+		return "{\"id\":\"" + id + "\",\"method\":\"CASH\",\"amount\":" + amount + "}";
+	}
+
+	private static String pay(String id, int amount, String date) {
+		return "{\"id\":\"" + id + "\",\"method\":\"CASH\",\"amount\":" + amount + ",\"date\":\"" + date + "\"}";
+	}
+
+	/** Die Buchung b mit diesen Zahlungen; ohne Zahlung fehlt die Liste. */
+	private static String paid(String... payments) {
+		return payments.length == 0 ? "{\"id\":\"b\"}"
+				: "{\"id\":\"b\",\"payments\":[" + String.join(",", payments) + "]}";
+	}
+
+	/** Prüft das Ergebnis ohne Konflikt, und dass es mit vertauschten Seiten dasselbe ist. */
+	private static void assertMerged(String expected, String base, String mine, String theirs) {
+		FieldMerge.Result result = merge(base, mine, theirs);
+		assertEquals(json(expected), result.merged());
+		assertEquals(List.of(), result.conflicts());
+		assertEquals(result, merge(base, theirs, mine), "mit vertauschten Seiten");
+	}
+
+	/** Prüft das Ergebnis mit genau einem Konflikt der Zahlung {@code id}. */
+	private static void assertDisputed(String expected, String id, String mySlice, String theirSlice,
+			FieldMerge.Result result) {
+		assertEquals(json(expected), result.merged());
+		assertEquals(List.of(new FieldConflict("payment:" + id, json(mySlice), json(theirSlice))), result.conflicts());
+	}
+
+	@Test
+	void paymentNewOnlyMine() {
+		assertMerged(paid(pay("v1", 1), pay("m", 2)), paid(pay("v1", 1)), paid(pay("v1", 1), pay("m", 2)),
+				paid(pay("v1", 1)));
+		// neben einer Änderung von Deren an einer anderen Zahlung, also nicht schon über die ganze Liste entschieden
+		assertMerged(paid(pay("v1", 9), pay("m", 2)), paid(pay("v1", 1)), paid(pay("v1", 1), pay("m", 2)),
+				paid(pay("v1", 9)));
+	}
+
+	@Test
+	void paymentNewOnlyTheirs() {
+		assertMerged(paid(pay("v1", 9), pay("t", 2)), paid(pay("v1", 1)), paid(pay("v1", 9)),
+				paid(pay("v1", 1), pay("t", 2)));
+	}
+
+	@Test
+	void paymentNewOnBothSidesEqual() {
+		assertMerged(paid(pay("v1", 9), pay("n", 2)), paid(pay("v1", 1)), paid(pay("v1", 1), pay("n", 2)),
+				paid(pay("v1", 9), pay("n", 2)));
+	}
+
+	@Test
+	void paymentNewOnBothSidesDifferent() {
+		assertDisputed(paid(pay("n", 3)), "n", "{\"payments\":[" + pay("n", 2) + "]}", "{\"payments\":[" + pay("n", 3) + "]}",
+				merge(paid(), paid(pay("n", 2)), paid(pay("n", 3))));
+	}
+
+	@Test
+	void paymentUnchanged() {
+		assertMerged(paid(pay("v1", 1), pay("m", 2), pay("t", 3)), paid(pay("v1", 1)), paid(pay("v1", 1), pay("m", 2)),
+				paid(pay("v1", 1), pay("t", 3)));
+	}
+
+	@Test
+	void paymentChangedOnlyMine() {
+		assertMerged(paid(pay("v1", 5), pay("t", 3)), paid(pay("v1", 1)), paid(pay("v1", 5)),
+				paid(pay("v1", 1), pay("t", 3)));
+	}
+
+	@Test
+	void paymentChangedOnlyTheirs() {
+		assertMerged(paid(pay("v1", 5), pay("m", 3)), paid(pay("v1", 1)), paid(pay("v1", 1), pay("m", 3)),
+				paid(pay("v1", 5)));
+	}
+
+	@Test
+	void paymentChangedOnBothSidesEqual() {
+		assertMerged(paid(pay("v1", 5), pay("m", 2), pay("t", 3)), paid(pay("v1", 1)), paid(pay("v1", 5), pay("m", 2)),
+				paid(pay("v1", 5), pay("t", 3)));
+	}
+
+	@Test
+	void paymentChangedOnBothSidesDifferent() {
+		assertDisputed(paid(pay("v1", 6)), "v1", "{\"payments\":[" + pay("v1", 5) + "]}",
+				"{\"payments\":[" + pay("v1", 6) + "]}", merge(paid(pay("v1", 1)), paid(pay("v1", 5)), paid(pay("v1", 6))));
+	}
+
+	@Test
+	void paymentRemovedOnlyMine() {
+		assertMerged(paid(pay("t", 3)), paid(pay("v1", 1)), paid(), paid(pay("v1", 1), pay("t", 3)));
+	}
+
+	@Test
+	void paymentRemovedOnlyTheirs() {
+		assertMerged(paid(pay("m", 3)), paid(pay("v1", 1)), paid(pay("v1", 1), pay("m", 3)), paid());
+	}
+
+	@Test
+	void paymentRemovedOnBothSides() {
+		assertMerged(paid(pay("m", 3)), paid(pay("v1", 1)), paid(pay("m", 3)), paid());
+		// die letzte Zahlung: Das Feld fehlt danach, auch wenn eine Seite eine leere Liste trägt
+		assertMerged(paid(), paid(pay("v1", 1), pay("w", 2)), paid(pay("v1", 1)), paid(pay("w", 2)));
+		assertEquals(json(paid()),
+				merge(paid(pay("v1", 1), pay("w", 2)), paid(pay("v1", 1)), paid(pay("w", 2))).merged());
+	}
+
+	@Test
+	void paymentRemovedMineChangedTheirs() {
+		assertDisputed(paid(pay("v1", 5)), "v1", "{\"payments\":[]}", "{\"payments\":[" + pay("v1", 5) + "]}",
+				merge(paid(pay("v1", 1)), paid(), paid(pay("v1", 5))));
+	}
+
+	@Test
+	void paymentChangedMineRemovedTheirs() {
+		assertDisputed(paid(), "v1", "{\"payments\":[" + pay("v1", 5) + "]}", "{\"payments\":[]}",
+				merge(paid(pay("v1", 1)), paid(pay("v1", 5)), paid()));
+	}
+
+	@Test
+	void missingAndNullEqualInsideEntry() {
+		String withNull = "{\"id\":\"v1\",\"method\":\"CASH\",\"amount\":1,\"date\":null}";
+
+		// Meine hat v1 nicht geändert, nur m ergänzt; Deren ändert den Betrag
+		FieldMerge.Result result = merge(paid(pay("v1", 1)), paid(withNull, pay("m", 2)), paid(pay("v1", 5)));
+
+		assertEquals(json(paid(pay("v1", 5), pay("m", 2))), result.merged());
+		assertEquals(List.of(), result.conflicts());
+	}
+
+	/** Ein unbekanntes Feld gehört zur Zahlung: Es zählt als Änderung und bleibt erhalten. */
+	@Test
+	void unknownFieldInsideEntryIsAChange() {
+		String withRegister = "{\"id\":\"v1\",\"method\":\"CASH\",\"amount\":1,\"cashRegisterId\":\"k\"}";
+
+		assertMerged(paid(withRegister, pay("t", 2)), paid(pay("v1", 1)), paid(withRegister),
+				paid(pay("v1", 1), pay("t", 2)));
+	}
+
+	/** Zahlungen verschiedener Buchungen werden nie über die gleiche Kennung gleichgesetzt: Es gilt die ganze Liste. */
+	@Test
+	void differentBookingIdsCompareWholeList() {
+		String base = "{\"id\":\"x\",\"payments\":[" + pay("v1", 1) + "]}";
+		String mine = "{\"id\":\"b\",\"payments\":[" + pay("v1", 1) + "," + pay("m", 2) + "]}";
+		String theirs = "{\"id\":\"b\",\"payments\":[" + pay("v1", 3) + "]}";
+
+		FieldMerge.Result otherBase = merge(base, mine, theirs);
+		assertEquals(json(theirs), otherBase.merged());
+		assertEquals(List.of("payment"), otherBase.conflicts().stream().map(FieldConflict::group).toList());
+		assertEquals(2, otherBase.conflicts().get(0).mine().get("payments").size());
+
+		FieldMerge.Result otherSide = merge(mine, base, theirs);
+		assertEquals(json(theirs).get("payments"), otherSide.merged().get("payments"));
+		assertTrue(otherSide.conflicts().stream().anyMatch(conflict -> conflict.group().equals("payment")));
+	}
+
+	/** Ohne Basis sind alle Zahlungen beider Seiten neu. */
+	@Test
+	void missingBaseKeepsPaymentsOfBothSides() {
+		assertMerged(paid(pay("m", 1), pay("t", 2)), null, paid(pay("m", 1)), paid(pay("t", 2)));
+	}
+
+	/**
+	 * Eine Liste mit doppelter Kennung lässt sich nicht je Eintrag vergleichen: Sie bleibt ganz, damit keine Zahlung still
+	 * wegfällt und die Inhaltsprüfung sie weiter sperrt.
+	 */
+	@Test
+	void malformedListIsNeverSplit() {
+		String doubled = paid(pay("d", 1), pay("d", 2));
+
+		FieldMerge.Result kept = merge(paid(), paid(pay("m", 1)), doubled);
+		assertEquals(json(doubled), kept.merged());
+		assertEquals(List.of("payment"), kept.conflicts().stream().map(FieldConflict::group).toList());
+
+		String noList = "{\"id\":\"b\",\"payments\":\"x\"}";
+		assertEquals(json(noList), merge(paid(), paid(pay("m", 1)), noList).merged());
+	}
+
+	/** Erst die Zahlungen der Basis in ihrer Reihenfolge, dann die neuen nach Datum (ohne zuletzt), dann nach Kennung. */
+	@Test
+	void newPaymentsGetSameOrderFromBothSides() {
+		String base = paid(pay("z", 1, "2027-01-01"), pay("y", 1));
+		String mine = paid(pay("z", 1, "2027-01-01"), pay("y", 1), pay("a", 1), pay("d", 1, "2026-12-20"),
+				pay("c", 1, "2026-12-14"));
+		String theirs = paid(pay("z", 1, "2027-01-01"), pay("y", 1), pay("b", 1, "2026-12-14"), pay("e", 1, "2026-01-01"),
+				pay("0", 1));
+
+		assertMerged(paid(pay("z", 1, "2027-01-01"), pay("y", 1), pay("e", 1, "2026-01-01"), pay("b", 1, "2026-12-14"),
+				pay("c", 1, "2026-12-14"), pay("d", 1, "2026-12-20"), pay("0", 1), pay("a", 1)), base, mine, theirs);
+	}
+
+	@Test
+	void conflictPerPaymentHasEntrySlices() {
+		FieldMerge.Result result = merge(paid(pay("v1", 1), pay("w", 1), pay("u", 1)),
+				paid(pay("v1", 2), pay("w", 2), pay("u", 1), pay("m", 7)), paid(pay("v1", 3), pay("u", 1), pay("t", 8)));
+
+		assertEquals(json(paid(pay("v1", 3), pay("u", 1), pay("m", 7), pay("t", 8))), result.merged());
+		assertEquals(List.of(
+				new FieldConflict("payment:v1", json("{\"payments\":[" + pay("v1", 2) + "]}"),
+						json("{\"payments\":[" + pay("v1", 3) + "]}")),
+				new FieldConflict("payment:w", json("{\"payments\":[" + pay("w", 2) + "]}"), json("{\"payments\":[]}"))),
+				result.conflicts());
+	}
+
+	/** Eine strittige Zahlung: Es zählt, wer diese Zahlung gesetzt hat, gleich was danach an anderen geschah. */
+	@Test
+	void introducedByConflictLooksAtThatPaymentOnly() {
+		FieldMerge.Result changed = merge(paid(pay("v1", 1)), paid(pay("v1", 2)), paid(pay("v1", 3), pay("t", 8)));
+		Version other = version(1, paid(pay("v1", 1), pay("t", 8)));
+		// dieselbe Zahlung im Format von v1.1: verglichen wird auf umgewandelten Ständen
+		Version set = version(2, "{\"id\":\"b\",\"paymentStatus\":\"CASH\",\"paidAmount\":3,\"paymentDate\":null}");
+		Version later = version(3, paid(pay("v1", 3), pay("t", 8)));
+		assertSame(set, FieldMerge.introducedByConflict(List.of(other, set, later), FieldGroups.booking(), changed.conflicts()));
+
+		FieldMerge.Result removed = merge(paid(pay("v1", 1)), paid(pay("v1", 2)), paid(pay("t", 8)));
+		Version kept = version(4, paid(pay("v1", 1)));
+		Version without = version(5, paid());
+		Version added = version(6, paid(pay("t", 8)));
+		assertSame(without,
+				FieldMerge.introducedByConflict(List.of(kept, without, added), FieldGroups.booking(), removed.conflicts()));
+	}
+
+	// <-- Zahlungen je Kennung
+
 	@Test
 	void introducedByWithoutMatchIsNull() {
 		assertNull(FieldMerge.introducedBy(List.of(version(1, "{}")), v -> false));

@@ -1,5 +1,6 @@
 package de.eltviller_carneval_verein.karten.repository;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -10,6 +11,7 @@ import java.util.Collection;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 
 import org.junit.jupiter.api.Test;
@@ -165,6 +167,29 @@ class FieldGroupsTest {
 			Collection<List<String>> lists = groups.values();
 			int total = lists.stream().mapToInt(List::size).sum();
 			assertEquals(total, grouped(groups).size(), "Ein Feld steht in zwei Gruppen: " + groups);
+		}
+	}
+
+	@Test
+	void onlyPaymentsAreAKeyedList() {
+		assertEquals(Optional.of("id"), FieldGroups.listKey("payments"));
+		for (Map<String, List<String>> groups : List.of(FieldGroups.booking(), FieldGroups.presentation(),
+				FieldGroups.eventHead(), FieldGroups.cashRegister())) {
+			for (String field : grouped(groups)) {
+				assertEquals(field.equals("payments"), FieldGroups.listKey(field).isPresent(), field);
+			}
+		}
+	}
+
+	@Test
+	void entryGroupNamesOnePayment() {
+		assertEquals("payment:v1", FieldGroups.entryGroup("payment", "v1"));
+		assertArrayEquals(new String[] { "payment", "v1" }, FieldGroups.splitEntryGroup("payment:v1").orElseThrow());
+		// die Kennung reicht bis zum Ende, auch mit Doppelpunkt
+		assertArrayEquals(new String[] { "payment", "a:b" }, FieldGroups.splitEntryGroup("payment:a:b").orElseThrow());
+		// keine Zahlung: die ganze Gruppe, eine Gruppe ohne Liste, ein unbekanntes Feld, keine Kennung
+		for (String group : List.of("payment", "customer:v1", "price:v1", "x-neu:v1", "payment:", ":v1", "")) {
+			assertTrue(FieldGroups.splitEntryGroup(group).isEmpty(), group);
 		}
 	}
 }
