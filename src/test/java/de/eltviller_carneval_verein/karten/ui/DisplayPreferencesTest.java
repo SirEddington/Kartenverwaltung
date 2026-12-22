@@ -131,6 +131,21 @@ class DisplayPreferencesTest {
 		assertEquals(List.of("LAST_NAME", "TABLE"), file.getTicketGrouping(), "unbekannte Namen verschwinden beim nächsten Schreiben");
 	}
 
+	/** Einstellungen aus v1.1 kennen die Spalte "Stand" nicht (KARV-199): Ihre Gruppierung gilt weiter, die neue Spalte ist wählbar. */
+	@Test
+	void settingsWithoutTheStateColumnStayAndTheNewColumnCanBeSaved() {
+		DisplaySettings saved = saved(true);
+		saved.setTicketGrouping(List.of("PAYMENT_STATUS", "PAID_ON"));
+		DisplayPreferences prefs = load(saved);
+		assertEquals(List.of(TicketColumn.PAYMENT_STATUS, TicketColumn.PAID_ON), prefs.ticketGroupingProperty().get());
+		assertEquals(0, writes, "der Start schreibt nichts");
+
+		prefs.ticketGroupingProperty().set(List.of(TicketColumn.PAYMENT_STATE));
+		assertEquals(List.of("PAYMENT_STATE"), file.getTicketGrouping());
+		saved.setTicketGrouping(file.getTicketGrouping());
+		assertEquals(List.of(TicketColumn.PAYMENT_STATE), load(saved).ticketGroupingProperty().get());
+	}
+
 	@Test
 	void anUnknownGroupOrderIsValueAndWrittenBackUntilAnotherIsChosen() {
 		DisplaySettings saved = saved(true);

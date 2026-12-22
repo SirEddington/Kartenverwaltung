@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
@@ -19,7 +20,9 @@ import org.junit.jupiter.api.Test;
 import de.eltviller_carneval_verein.karten.model.Booking;
 import de.eltviller_carneval_verein.karten.model.Event;
 import de.eltviller_carneval_verein.karten.model.PaymentStatus;
+import de.eltviller_carneval_verein.karten.model.Payments;
 import de.eltviller_carneval_verein.karten.model.Presentation;
+import de.eltviller_carneval_verein.karten.util.PaymentState;
 import javafx.application.Platform;
 import javafx.beans.property.SimpleBooleanProperty;
 import javafx.beans.property.SimpleStringProperty;
@@ -31,14 +34,17 @@ import javafx.scene.control.TreeTableCell;
 import javafx.scene.control.TreeTableColumn;
 import javafx.scene.control.TreeTableRow;
 import javafx.scene.control.TreeTableView;
+import javafx.scene.input.KeyCode;
+import javafx.scene.input.KeyEvent;
 import javafx.stage.Stage;
-import javafx.util.StringConverter;
 
 /**
  * Zellen der Kartentabelle (KARV-193, Spec Abschnitte 4 und 9): In Gruppenzeilen zeigen Checkbox und Auswahlliste
  * nichts, und die Checkbox „Abgeholt“ trifft die Buchung ihrer Zeile, auch gruppiert und sortiert.
  */
 class TicketCellsTest {
+
+	private static final LocalDate DAY = LocalDate.of(2026, 12, 14);
 
 	private final Event event = new Event();
 	private final Presentation presentation = event.addPresentation("Freitag");
@@ -54,7 +60,10 @@ class TicketCellsTest {
 	private TicketTreeTable tree;
 	private TreeTableColumn<TicketRow, String> colFirst;
 	private TreeTableColumn<TicketRow, Boolean> colCollected;
-	private TreeTableColumn<TicketRow, PaymentStatus> colStatus;
+	private TreeTableColumn<TicketRow, String> colStatus;
+	/** Was die Spalte "Zahlungsart" übernommen hat und was daraus wurde, wie im Commit-Handler des Controllers. */
+	private final List<String> committed = new ArrayList<>();
+	private final List<PaymentCell.Outcome> outcomes = new ArrayList<>();
 
 	private Booking booking(String lastName, String firstName) {
 		Booking booking = data.booking(presentation, 1, bookings.size() + 1);
@@ -128,19 +137,13 @@ class TicketCellsTest {
 				return state;
 			}));
 			colCollected.setEditable(true);
-			colStatus = new TreeTableColumn<>("Zahlungsstatus");
-			colStatus.setCellValueFactory(TicketCells.value(dto -> dto.getBooking().getPaymentStatusProperty()));
-			colStatus.setCellFactory(TicketCells.comboBox(new StringConverter<PaymentStatus>() {
-				@Override
-				public String toString(PaymentStatus status) {
-					return status == null ? "" : status.getDisplayName();
-				}
-
-				@Override
-				public PaymentStatus fromString(String text) {
-					return null;
-				}
-			}, PaymentStatus.values()));
+			colStatus = new TreeTableColumn<>("Zahlungsart");
+			colStatus.setCellValueFactory(TicketCells.value(dto -> new SimpleStringProperty(PaymentState.methodsText(dto.getBooking()))));
+			colStatus.setCellFactory(TicketCells.comboBox(dto -> PaymentCell.choiceTexts(dto.getBooking()), dto -> PaymentCell.tooltip(dto.getBooking())));
+			colStatus.setOnEditCommit(commit -> {
+				committed.add(commit.getNewValue());
+				outcomes.add(PaymentCell.apply(TicketCells.bookingOf(commit.getRowValue()), commit.getNewValue(), DAY));
+			});
 			colStatus.setEditable(true);
 			table.getColumns().setAll(List.of(colTree, colFirst, colCollected, colStatus));
 			tree = new TicketTreeTable(table, colTree);
@@ -188,6 +191,100 @@ class TicketCellsTest {
 
 		run(() -> table.edit(1, colStatus));
 		assertTrue(onFx(() -> cell(1, colStatus).getGraphic() instanceof ComboBox), "die Buchung zeigt die Auswahlliste");
+	}
+
+	/** Beginnt das Bearbeiten der Zahlungsart in der Zeile und liefert ihre Auswahlliste. */
+	@SuppressWarnings("unchecked")
+	private ComboBox<String> editMethod(int row) throws Exception {
+		run(() -> table.edit(row, colStatus));
+		return onFx(() -> (ComboBox<String>) cell(row, colStatus).getGraphic());
+	}
+
+	/** Enter in der Auswahlliste, wie JavaFX es zum Übernehmen auswertet. */
+	private static void pressEnter(ComboBox<String> combo) throws Exception {
+		run(() -> javafx.event.Event.fireEvent(combo, new KeyEvent(KeyEvent.KEY_RELEASED, "", "", KeyCode.ENTER, false, false, false, false)));
+	}
+
+	/** m1 mit Karte 15 € und Bar 3 €, m2 mit Bar 15 €, je Preis 18 €. */
+	private void payments() {
+		m1.setPrice(1800);
+		Payments.add(m1, PaymentStatus.CARD, 1500, DAY);
+		Payments.add(m1, PaymentStatus.CASH, 300, DAY);
+		m2.setPrice(1800);
+		Payments.add(m2, PaymentStatus.CASH, 1500, DAY);
+	}
+
+	@Test
+	void auswahlFolgtDerBuchungDerZeile() throws Exception {
+		payments();
+		show();
+
+		assertEquals(List.of("Offen"), List.copyOf(editMethod(1).getItems()), "mehrere Zahlungen");
+		assertEquals(List.of("Offen", "Bar", "Karte", "Überweisung"), List.copyOf(editMethod(2).getItems()), "eine Zahlung");
+		assertEquals(List.of("Offen"), List.copyOf(editMethod(1).getItems()), "auch beim zweiten Mal");
+	}
+
+	@Test
+	void tooltipNurBeiEingeschraenkterAuswahl() throws Exception {
+		payments();
+		show();
+
+		assertEquals("Arten in den Sitzdetails ändern", onFx(() -> cell(1, colStatus).getTooltip().getText()));
+		assertNull(onFx(() -> cell(2, colStatus).getTooltip()));
+		assertNull(onFx(() -> cell(0, colStatus).getTooltip()), "der Gruppenkopf hat keinen");
+
+		run(() -> {
+			Payments.remove(m1, m1.getPayments().get(1).getId());
+			tree.show(nodes());
+		});
+		assertNull(onFx(() -> cell(1, colStatus).getTooltip()), "mit einer Zahlung ist die Auswahl wieder frei");
+	}
+
+	/** Öffnen und Enter ohne Auswahl darf keine Zahlung entfernen, auch wenn nur "Offen" zur Wahl steht. */
+	@Test
+	void enterOhneAuswahlLaesstDieZahlungenStehen() throws Exception {
+		payments();
+		show();
+
+		pressEnter(editMethod(1));
+		pressEnter(editMethod(2));
+
+		assertFalse(committed.contains("Offen"), committed.toString());
+		assertTrue(outcomes.stream().allMatch(outcome -> outcome == PaymentCell.Outcome.UNCHANGED), outcomes.toString());
+		assertEquals(2, m1.getPayments().size());
+		assertEquals(1, m2.getPayments().size());
+	}
+
+	/** "Offen" bei mehreren Zahlungen fragt erst; nach dem Abbruch zeigt die neu gezeichnete Zelle wieder den alten Wert. */
+	@Test
+	void nachAbgebrochenerRueckfrageZeigtDieZelleDenAltenWert() throws Exception {
+		payments();
+		show();
+
+		ComboBox<String> combo = editMethod(1);
+		run(() -> combo.setValue("Offen"));
+		pressEnter(combo);
+
+		assertEquals(List.of(PaymentCell.Outcome.CONFIRM_REMOVAL), outcomes);
+		run(() -> tree.show(nodes())); // wie der Neuaufbau, den der Controller danach anfordert
+		assertEquals("Karte + Bar", onFx(() -> cell(1, colStatus).getText()));
+		assertEquals(2, m1.getPayments().size());
+	}
+
+	@Test
+	void gewaehlteArtZahltDenRest() throws Exception {
+		payments();
+		show();
+
+		ComboBox<String> combo = editMethod(2);
+		run(() -> combo.setValue("Karte"));
+		pressEnter(combo);
+
+		assertEquals(List.of("Karte"), committed);
+		assertEquals(List.of(PaymentStatus.CASH, PaymentStatus.CARD), m2.getPaymentMethods());
+		assertEquals(0, m2.getOpenCents());
+		run(() -> tree.show(nodes()));
+		assertEquals("Bar + Karte", onFx(() -> cell(2, colStatus).getText()));
 	}
 
 	@Test

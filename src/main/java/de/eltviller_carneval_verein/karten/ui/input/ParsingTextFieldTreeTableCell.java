@@ -53,12 +53,12 @@ public class ParsingTextFieldTreeTableCell<S, T> extends TextFieldTreeTableCell<
 	 */
 	public ParsingTextFieldTreeTableCell(StringConverter<T> converter, InputIssue issueOnFailure, String fieldName, Function<S, String> rowLabel,
 			Supplier<T> fallbackIfEmpty) {
-		this(converter, issueOnFailure, fieldName, rowLabel, fallbackIfEmpty, null);
+		this(converter, issueOnFailure, fieldName, rowLabel, fallbackIfEmpty, null, null);
 	}
 
 	private ParsingTextFieldTreeTableCell(StringConverter<T> converter, InputIssue issueOnFailure, String fieldName, Function<S, String> rowLabel,
-			Supplier<T> fallbackIfEmpty, Predicate<S> editableRow) {
-		this.editing = new Editing(converter, issueOnFailure, fieldName, rowLabel, fallbackIfEmpty, editableRow);
+			Supplier<T> fallbackIfEmpty, Predicate<S> editableRow, Function<T, InputIssue> rejection) {
+		this.editing = new Editing(converter, issueOnFailure, fieldName, rowLabel, fallbackIfEmpty, editableRow, rejection);
 		setConverter(editing.converter());
 	}
 
@@ -70,7 +70,7 @@ public class ParsingTextFieldTreeTableCell<S, T> extends TextFieldTreeTableCell<
 
 	/**
 	 * Wie {@link #forTableColumn(StringConverter, InputIssue, String, Function)}, aber nur Zeilen, die {@code editableRow}
-	 * erfüllen, lassen sich bearbeiten (etwa der gezahlte Betrag nur bei bezahlten Buchungen); {@code null}: alle. Gefragt
+	 * erfüllen, lassen sich bearbeiten (etwa der gezahlte Betrag nur bei genau einer Zahlung); {@code null}: alle. Gefragt
 	 * wird erst, wenn das Bearbeiten beginnen soll ({@link #canEdit()}).
 	 */
 	public static <S, T> Callback<TreeTableColumn<S, T>, TreeTableCell<S, T>> forTableColumn(StringConverter<T> converter,
@@ -85,8 +85,19 @@ public class ParsingTextFieldTreeTableCell<S, T> extends TextFieldTreeTableCell<
 	 */
 	public static <S, T> Callback<TreeTableColumn<S, T>, TreeTableCell<S, T>> forTableColumn(StringConverter<T> converter,
 			InputIssue issueOnFailure, String fieldName, Function<S, String> rowLabel, Predicate<S> editableRow, Predicate<S> rowEditable) {
+		return forTableColumn(converter, issueOnFailure, fieldName, rowLabel, editableRow, rowEditable, null);
+	}
+
+	/**
+	 * Wie {@link #forTableColumn(StringConverter, InputIssue, String, Function, Predicate, Predicate)}; {@code rejection}
+	 * nennt zu einem lesbaren, aber hier nicht erlaubten Wert die Fehlerart (sonst {@code null}). Er wird behandelt wie ein
+	 * unlesbarer Text ({@link ParsingConverter}).
+	 */
+	public static <S, T> Callback<TreeTableColumn<S, T>, TreeTableCell<S, T>> forTableColumn(StringConverter<T> converter,
+			InputIssue issueOnFailure, String fieldName, Function<S, String> rowLabel, Predicate<S> editableRow, Predicate<S> rowEditable,
+			Function<T, InputIssue> rejection) {
 		Predicate<S> editable = ParsingEditing.both(rowEditable, editableRow);
-		return column -> new ParsingTextFieldTreeTableCell<>(converter, issueOnFailure, fieldName, rowLabel, null, editable);
+		return column -> new ParsingTextFieldTreeTableCell<>(converter, issueOnFailure, fieldName, rowLabel, null, editable, rejection);
 	}
 
 	/**
@@ -102,7 +113,7 @@ public class ParsingTextFieldTreeTableCell<S, T> extends TextFieldTreeTableCell<
 	public static <S> Callback<TreeTableColumn<S, LocalDate>, TreeTableCell<S, LocalDate>> forDateColumn(String fieldName,
 			Function<S, String> rowLabel, Supplier<LocalDate> today, Predicate<S> rowEditable) {
 		return column -> new ParsingTextFieldTreeTableCell<>(InputConverters.date(), InputIssue.NOT_A_DATE, fieldName, rowLabel, today,
-				rowEditable);
+				rowEditable, null);
 	}
 
 	/** Spaltenfabrik für Textspalten ohne Format (Namen, Beschreibungen, Kommentare): Es gibt nichts Unlesbares. */
@@ -141,8 +152,8 @@ public class ParsingTextFieldTreeTableCell<S, T> extends TextFieldTreeTableCell<
 	private final class Editing extends ParsingEditing<S, T> {
 
 		Editing(StringConverter<T> converter, InputIssue issueOnFailure, String fieldName, Function<S, String> rowLabel,
-				Supplier<T> fallbackIfEmpty, Predicate<S> editableRow) {
-			super(converter, issueOnFailure, fieldName, rowLabel, fallbackIfEmpty, editableRow);
+				Supplier<T> fallbackIfEmpty, Predicate<S> editableRow, Function<T, InputIssue> rejection) {
+			super(converter, issueOnFailure, fieldName, rowLabel, fallbackIfEmpty, editableRow, rejection);
 		}
 
 		@Override

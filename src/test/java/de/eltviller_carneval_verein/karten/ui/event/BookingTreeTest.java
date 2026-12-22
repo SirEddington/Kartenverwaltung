@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.time.LocalDate;
 import java.util.List;
 
 import org.junit.jupiter.api.Test;
@@ -11,10 +12,13 @@ import org.junit.jupiter.api.Test;
 import de.eltviller_carneval_verein.karten.model.Booking;
 import de.eltviller_carneval_verein.karten.model.Event;
 import de.eltviller_carneval_verein.karten.model.PaymentStatus;
+import de.eltviller_carneval_verein.karten.model.Payments;
 import de.eltviller_carneval_verein.karten.model.Presentation;
 import de.eltviller_carneval_verein.karten.ui.event.BookingTree.TableGroup;
 
 class BookingTreeTest {
+
+	private static final LocalDate TODAY = LocalDate.of(2026, 12, 22);
 
 	private final Presentation presentation = new Event().addPresentation("Samstag");
 
@@ -126,15 +130,42 @@ class BookingTreeTest {
 		Booking booking = booking("A", 3, 1);
 		assertEquals("Frei", BookingTree.statusText(booking));
 
+		booking.setPrice(1800);
 		booking.setLastName("Muster");
 		assertEquals("Reserviert", BookingTree.statusText(booking));
 
-		booking.setPaymentStatus(PaymentStatus.CASH);
+		Payments.payRest(booking, PaymentStatus.CASH, TODAY);
 		assertEquals("Bezahlt (Bar)", BookingTree.statusText(booking));
-		booking.setPaymentStatus(PaymentStatus.CARD);
+		Payments.changeOnlyMethod(booking, PaymentStatus.CARD);
 		assertEquals("Bezahlt (Karte)", BookingTree.statusText(booking));
-		booking.setPaymentStatus(PaymentStatus.TRANSFER);
+		Payments.changeOnlyMethod(booking, PaymentStatus.TRANSFER);
 		booking.setCollected(true);
 		assertEquals("Bezahlt (Überweisung) und abgeholt", BookingTree.statusText(booking));
+	}
+
+	@Test
+	void statusTextNamesStateAndAllMethods() {
+		Booking booking = booking("A", 3, 1);
+		booking.setLastName("Muster");
+		booking.setPrice(1800);
+		Payments.add(booking, PaymentStatus.CARD, 1500, TODAY);
+		assertEquals("Noch 3,00 € offen (Karte)", BookingTree.statusText(booking));
+
+		Payments.removeAll(booking);
+		Payments.add(booking, PaymentStatus.CASH, 300, TODAY);
+		Payments.add(booking, PaymentStatus.CARD, 1500, TODAY);
+		assertEquals("Bezahlt (Bar + Karte)", BookingTree.statusText(booking));
+
+		booking.setPrice(1500);
+		booking.setCollected(true);
+		assertEquals("3,00 € zu erstatten (Bar + Karte) und abgeholt", BookingTree.statusText(booking));
+	}
+
+	@Test
+	void statusTextOfAFreeTicketNamesNoMethod() {
+		Booking booking = booking("A", 3, 1);
+		booking.setLastName("Muster");
+		booking.setPrice(0);
+		assertEquals("Freikarte", BookingTree.statusText(booking));
 	}
 }

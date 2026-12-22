@@ -12,9 +12,9 @@ import java.util.function.BiFunction;
 import java.util.function.Function;
 
 import de.eltviller_carneval_verein.karten.model.Booking;
-import de.eltviller_carneval_verein.karten.model.PaymentStatus;
 import de.eltviller_carneval_verein.karten.model.Presentation;
 import de.eltviller_carneval_verein.karten.util.MoneyFormat;
+import de.eltviller_carneval_verein.karten.util.PaymentState;
 import de.eltviller_carneval_verein.karten.validation.EntityLabels;
 
 /**
@@ -38,9 +38,9 @@ public enum TicketColumn {
 	PRICE("Preis (€)", row -> (Object) row.getBooking().getEffectivePrice(), (key, first) -> centsText(key), natural(Integer.class)),
 	PAID_AMOUNT("Bezahlt (€)", row -> row.getBooking().hasPayments() ? (Object) row.getBooking().getPaidCents() : Missing.VALUE,
 			(key, first) -> centsText(key), natural(Integer.class)),
-	PAYMENT_STATUS("Zahlungsstatus", row -> row.getBooking().getPaymentStatus() == null ? Missing.VALUE : (Object) row.getBooking().getPaymentStatus(),
-			(key, first) -> ((PaymentStatus) key).getDisplayName(), natural(PaymentStatus.class)),
-	PAID_ON("Bezahlt am", row -> dateKey(row.getBooking().getPaymentDate()), (key, first) -> dateText(key), natural(LocalDate.class)),
+	PAYMENT_STATUS("Zahlungsart", row -> PaymentState.methodsText(row.getBooking()), (key, first) -> key.toString(), textOrder()),
+	PAYMENT_STATE("Stand", row -> PaymentState.text(row.getBooking()), (key, first) -> key.toString(), textOrder()),
+	PAID_ON("Bezahlt am", row -> dateKey(row.getBooking().getLastPaymentDate()), (key, first) -> dateText(key), natural(LocalDate.class)),
 	COLLECTED("Abgeholt", row -> row.getBooking().isCollected(), (key, first) -> yesNo(key), yesBeforeNo()),
 	COLLECTED_ON("Abgeholt am", row -> dateKey(row.getBooking().getCollectionDate()), (key, first) -> dateText(key),
 			natural(LocalDate.class)),

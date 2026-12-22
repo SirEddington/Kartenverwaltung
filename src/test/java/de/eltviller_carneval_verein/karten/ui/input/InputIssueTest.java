@@ -35,8 +35,17 @@ class InputIssueTest {
 	}
 
 	@Test
-	void thereAreOnlyThreeInputCodes() {
+	void zeroAmountNamesTheField() {
+		ValidationIssue issue = InputIssue.ZERO_AMOUNT.toIssue("Bezahlt von Tisch 4, Sitz 2", "0,00");
+
+		assertEquals("INP-005", issue.code());
+		assertEquals(Severity.ERROR, issue.severity());
+		assertEquals("Bezahlt von Tisch 4, Sitz 2: Der Betrag darf nicht 0 sein.", issue.message());
+	}
+
+	@Test
+	void thereAreOnlyFourInputCodes() {
 		// Wertebereiche prüft der Validator (HLL-002 usw.); INP-004 (außerhalb des Bereichs) gibt es nicht mehr
-		assertEquals(3, InputIssue.values().length);
+		assertEquals(4, InputIssue.values().length);
 	}
 }

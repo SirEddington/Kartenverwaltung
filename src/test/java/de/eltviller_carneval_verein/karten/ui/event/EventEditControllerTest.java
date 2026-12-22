@@ -4,10 +4,13 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 
+import java.time.LocalDate;
+
 import org.junit.jupiter.api.Test;
 
 import de.eltviller_carneval_verein.karten.model.Hall;
 import de.eltviller_carneval_verein.karten.model.PaymentStatus;
+import de.eltviller_carneval_verein.karten.model.Payments;
 import de.eltviller_carneval_verein.karten.model.Presentation;
 import de.eltviller_carneval_verein.karten.model.SeatingPlan;
 
@@ -81,7 +84,7 @@ class EventEditControllerTest {
 		assertEquals("1 Buchung mit Daten bleibt erhalten, hat aber keinen Platz mehr, bis du eine Bestuhlung der neuen Halle wählst."
 				+ " Hallenwechsel fortsetzen?", EventEditController.hallChangeMessage(presentation));
 
-		presentation.addBooking().setPaymentStatus(PaymentStatus.CASH);
+		Payments.add(presentation.addBooking(), PaymentStatus.CASH, 1500, LocalDate.of(2026, 12, 14));
 		presentation.addBooking().setComment("Fenster");
 
 		assertEquals("3 Buchungen mit Daten bleiben erhalten, haben aber keinen Platz mehr, bis du eine Bestuhlung der neuen Halle wählst."

@@ -4,11 +4,10 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Objects;
 
 import de.eltviller_carneval_verein.karten.model.Booking;
-import de.eltviller_carneval_verein.karten.model.PaymentStatus;
 import de.eltviller_carneval_verein.karten.model.Presentation;
+import de.eltviller_carneval_verein.karten.util.PaymentState;
 import de.eltviller_carneval_verein.karten.validation.EntityLabels;
 
 /**
@@ -88,14 +87,12 @@ final class BookingTree {
 		return text.toString();
 	}
 
-	/** Status einer Buchung wie bisher: "Bezahlt (Bar)", "Reserviert", "Frei", dazu " und abgeholt". */
+	/** Stand einer Buchung, mit Zahlungen samt deren Arten: "Bezahlt (Bar + Karte)", "Reserviert", "Frei", dazu " und abgeholt". */
 	static String statusText(Booking booking) {
-		String status = switch (Objects.requireNonNullElse(booking.getPaymentStatus(), PaymentStatus.NONE)) {
-		case CASH -> "Bezahlt (Bar)";
-		case CARD -> "Bezahlt (Karte)";
-		case TRANSFER -> "Bezahlt (Überweisung)";
-		case NONE -> booking.isReserved() ? "Reserviert" : "Frei";
-		};
+		String status = PaymentState.text(booking);
+		if (booking.hasPayments()) {
+			status += " (" + PaymentState.methodsText(booking) + ")";
+		}
 		return booking.isCollected() ? status + " und abgeholt" : status;
 	}
 

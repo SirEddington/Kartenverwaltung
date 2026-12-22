@@ -1,18 +1,26 @@
 package de.eltviller_carneval_verein.karten.ui.sales;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.io.InputStream;
 import java.time.LocalDate;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Comparator;
 import java.util.List;
 
+import javax.xml.parsers.DocumentBuilderFactory;
+
 import org.junit.jupiter.api.Test;
+import org.w3c.dom.Element;
+import org.w3c.dom.NodeList;
 
 import de.eltviller_carneval_verein.karten.model.Event;
 import de.eltviller_carneval_verein.karten.model.PaymentStatus;
+import de.eltviller_carneval_verein.karten.model.Payments;
 import de.eltviller_carneval_verein.karten.model.Presentation;
 import de.eltviller_carneval_verein.karten.util.MoneyFormat;
 
@@ -48,8 +56,7 @@ class TicketColumnTest {
 		filled.getBooking().setLastName("Abel");
 		filled.getBooking().setSeatNumber(5);
 		filled.getBooking().setPrice(900);
-		filled.getBooking().setPaymentStatus(PaymentStatus.CASH);
-		filled.getBooking().setPaidAmount(900);
+		Payments.add(filled.getBooking(), PaymentStatus.CASH, 900, LocalDate.of(2026, 1, 2));
 		filled.getBooking().setReservationDate(LocalDate.of(2026, 1, 2));
 		empty.getBooking().setSeatNumber(0);
 		for (TicketColumn column : List.of(TicketColumn.LAST_NAME, TicketColumn.SEAT, TicketColumn.PAID_AMOUNT, TicketColumn.RESERVED_ON)) {
@@ -97,11 +104,46 @@ class TicketColumnTest {
 	}
 
 	@Test
-	void zahlungsstatusInEnumReihenfolge() {
-		Comparator<Object> order = TicketColumn.PAYMENT_STATUS.keyOrder(List.of());
-		assertTrue(order.compare(PaymentStatus.NONE, PaymentStatus.TRANSFER) < 0);
-		assertTrue(order.compare(PaymentStatus.CARD, PaymentStatus.CASH) > 0);
-		assertEquals("Überweisung", TicketColumn.PAYMENT_STATUS.textOf(PaymentStatus.TRANSFER, row()));
+	void zahlungsartAlsText() {
+		BookingDTO split = row();
+		split.getBooking().setPrice(1800);
+		Payments.add(split.getBooking(), PaymentStatus.CASH, 300, LocalDate.of(2026, 1, 2));
+		Object bar = TicketColumn.PAYMENT_STATUS.keyOf(split);
+		Payments.add(split.getBooking(), PaymentStatus.CARD, 1500, LocalDate.of(2026, 1, 2));
+		Object barKarte = TicketColumn.PAYMENT_STATUS.keyOf(split);
+		assertEquals("Bar + Karte", TicketColumn.PAYMENT_STATUS.textOf(barKarte, split));
+		assertEquals("Zahlungsart", TicketColumn.PAYMENT_STATUS.header());
+
+		BookingDTO free = row();
+		free.getBooking().setLastName("Abel");
+		free.getBooking().setPrice(0);
+		Object freikarte = TicketColumn.PAYMENT_STATUS.keyOf(free);
+		free.getBooking().setPrice(1800);
+		Object offen = TicketColumn.PAYMENT_STATUS.keyOf(free);
+		assertEquals("Freikarte", TicketColumn.PAYMENT_STATUS.textOf(freikarte, free));
+		assertEquals("Offen", TicketColumn.PAYMENT_STATUS.textOf(offen, free));
+
+		List<Object> keys = new ArrayList<>(List.of(offen, barKarte, freikarte, bar));
+		keys.sort(TicketColumn.PAYMENT_STATUS.keyOrder(List.of()));
+		assertEquals(List.of("Bar", "Bar + Karte", "Freikarte", "Offen"), keys, "nach dem angezeigten Text");
+	}
+
+	@Test
+	void standSortiertNachText() {
+		BookingDTO row = row();
+		row.getBooking().setPrice(1800);
+		assertEquals("Frei", TicketColumn.PAYMENT_STATE.keyOf(row));
+		row.getBooking().setLastName("Abel");
+		Object reserved = TicketColumn.PAYMENT_STATE.keyOf(row);
+		Payments.add(row.getBooking(), PaymentStatus.CARD, 1500, LocalDate.of(2026, 1, 2));
+		Object open = TicketColumn.PAYMENT_STATE.keyOf(row);
+		assertEquals("Noch 3,00 € offen", TicketColumn.PAYMENT_STATE.textOf(open, row));
+		Payments.payRest(row.getBooking(), PaymentStatus.CASH, LocalDate.of(2026, 1, 2));
+		Object paid = TicketColumn.PAYMENT_STATE.keyOf(row);
+
+		List<Object> keys = new ArrayList<>(List.of(reserved, open, paid));
+		keys.sort(TicketColumn.PAYMENT_STATE.keyOrder(List.of()));
+		assertEquals(List.of("Bezahlt", "Noch 3,00 € offen", "Reserviert"), keys);
 	}
 
 	@Test
@@ -127,23 +169,47 @@ class TicketColumnTest {
 	@Test
 	void datumAlsTTMMJJJJ() {
 		BookingDTO a = row();
-		a.getBooking().setPaymentStatus(PaymentStatus.CASH); // das Datum steht an der Zahlung (KARV-199)
-		a.getBooking().setPaymentDate(LocalDate.of(2026, 2, 3));
+		Payments.add(a.getBooking(), PaymentStatus.CASH, 900, LocalDate.of(2026, 1, 2));
+		Payments.add(a.getBooking(), PaymentStatus.CASH, 100, LocalDate.of(2026, 2, 3)); // das späteste Datum gilt (KARV-199)
 		Object key = TicketColumn.PAID_ON.keyOf(a);
 		assertEquals("03.02.2026", TicketColumn.PAID_ON.textOf(key, a));
 		assertTrue(TicketColumn.PAID_ON.keyOrder(List.of()).compare(LocalDate.of(2026, 1, 1), key) < 0);
 	}
 
 	@Test
-	void bezahltOhneBetragIstLeer() {
-		assertSame(TicketColumn.EMPTY, TicketColumn.PAID_AMOUNT.keyOf(row()));
+	void bezahltOhneZahlungIstLeer() {
+		BookingDTO row = row();
+		assertSame(TicketColumn.EMPTY, TicketColumn.PAID_AMOUNT.keyOf(row));
+		assertSame(TicketColumn.EMPTY, TicketColumn.PAID_ON.keyOf(row));
+		Payments.add(row.getBooking(), PaymentStatus.CARD, 1800, LocalDate.of(2026, 1, 2));
+		Payments.add(row.getBooking(), PaymentStatus.CASH, -300, LocalDate.of(2026, 1, 2));
+		assertEquals(1500, TicketColumn.PAID_AMOUNT.keyOf(row), "die Summe der Zahlungen");
 	}
 
 	@Test
 	void namenStabil() {
 		assertEquals(TicketColumn.LAST_NAME, TicketColumn.valueOf("LAST_NAME"));
 		assertEquals("Nachname", TicketColumn.LAST_NAME.header());
-		assertEquals(16, TicketColumn.values().length);
+		assertEquals(TicketColumn.PAYMENT_STATUS, TicketColumn.valueOf("PAYMENT_STATUS"));
+		assertEquals(TicketColumn.PAYMENT_STATE, TicketColumn.valueOf("PAYMENT_STATE"));
+		assertEquals(17, TicketColumn.values().length);
+	}
+
+	/** Die Spalten der Tabelle: dieselben Überschriften in derselben Reihenfolge, alle sichtbar. */
+	@Test
+	void fxmlZeigtDieselbenSpalten() throws Exception {
+		List<String> headers = new ArrayList<>();
+		try (InputStream fxml = TicketColumn.class.getResourceAsStream("/de/eltviller_carneval_verein/karten/ui/TicketTableView.fxml")) {
+			NodeList columns = DocumentBuilderFactory.newInstance().newDocumentBuilder().parse(fxml).getElementsByTagName("TreeTableColumn");
+			for (int i = 0; i < columns.getLength(); i++) {
+				Element column = (Element) columns.item(i);
+				if (!column.getAttribute("fx:id").equals("colTree")) { // die Spalte mit dem Pfeil der Gruppen
+					assertNotEquals("false", column.getAttribute("visible"), column.getAttribute("fx:id"));
+					headers.add(column.getAttribute("text"));
+				}
+			}
+		}
+		assertEquals(Arrays.stream(TicketColumn.values()).map(TicketColumn::header).toList(), headers);
 	}
 
 	@Test

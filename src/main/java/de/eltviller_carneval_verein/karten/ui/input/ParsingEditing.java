@@ -54,10 +54,11 @@ abstract class ParsingEditing<S, T> {
 	 * @param rowLabel        Bezeichnung der Zeile für die Meldung (darf {@code null} liefern)
 	 * @param fallbackIfEmpty Wert, den ein leeres Feld nach unlesbarer Eingabe übernimmt; {@code null}: keiner
 	 * @param editableRow     welche Zeilen sich bearbeiten lassen; {@code null}: alle
+	 * @param rejection       Fehlerart eines lesbaren, aber nicht erlaubten Werts ({@link ParsingConverter}); {@code null}: keine
 	 */
 	ParsingEditing(StringConverter<T> converter, InputIssue issueOnFailure, String fieldName, Function<S, String> rowLabel,
-			Supplier<T> fallbackIfEmpty, Predicate<S> editableRow) {
-		this.parsing = new ParsingConverter<>(converter, issueOnFailure, () -> cell().getItem());
+			Supplier<T> fallbackIfEmpty, Predicate<S> editableRow, Function<T, InputIssue> rejection) {
+		this.parsing = new ParsingConverter<>(converter, issueOnFailure, () -> cell().getItem(), rejection);
 		this.fieldName = fieldName;
 		this.rowLabel = rowLabel;
 		this.fallbackIfEmpty = fallbackIfEmpty;

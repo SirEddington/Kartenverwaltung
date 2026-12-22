@@ -72,6 +72,33 @@ class ParsingConverterTest {
 		assertEquals("", converter.takeFailure().orElseThrow().text());
 	}
 
+	/** Lesbar, aber für dieses Feld nicht erlaubt (etwa ein Betrag 0): gemerkt wird die Fehlerart der Prüfung. */
+	@Test
+	void aRejectedValueIsAFailureToo() {
+		ParsingConverter<Integer> converter = new ParsingConverter<>(InputConverters.integer(), InputIssue.NOT_A_NUMBER, () -> 5,
+				value -> value == 0 ? InputIssue.ZERO_AMOUNT : null);
+
+		assertEquals(5, converter.fromString("0"));
+		ParsingConverter.Failure failure = converter.takeFailure().orElseThrow();
+		assertEquals(InputIssue.ZERO_AMOUNT, failure.issue());
+		assertEquals("0", failure.text());
+
+		assertEquals(7, converter.fromString("7"));
+		assertTrue(converter.takeFailure().isEmpty());
+		converter.fromString("abc");
+		assertEquals(InputIssue.NOT_A_NUMBER, converter.takeFailure().orElseThrow().issue());
+	}
+
+	/** Eine Zahlung über 0 € aus altem Bestand: Enter ohne Änderung ist keine Eingabe, die abzulehnen wäre. */
+	@Test
+	void theCurrentValueIsNeverRejected() {
+		ParsingConverter<Integer> converter = new ParsingConverter<>(InputConverters.integer(), InputIssue.NOT_A_NUMBER, () -> 0,
+				value -> InputIssue.ZERO_AMOUNT);
+
+		assertEquals(0, converter.fromString("0"));
+		assertTrue(converter.takeFailure().isEmpty());
+	}
+
 	@Test
 	void toStringIsDelegated() {
 		assertEquals("42", integerConverter().toString(42));

@@ -5,8 +5,8 @@ import de.eltviller_carneval_verein.karten.validation.Severity;
 
 /**
  * Fehler bei der Eingabe in Tabellenzellen und Spinnern (Kürzel INP): Der getippte Text ist keine Zahl, kein Datum
- * oder keine Uhrzeit. Anders als die Plausibilitätsfehler der Entitäten erreichen diese Werte das Modell nie: Die
- * Eingabe wird nicht übernommen, der alte Wert bleibt. Wertebereiche (zu klein, zu groß) prüft der Validator, nicht
+ * oder keine Uhrzeit, oder der Betrag einer Zahlung ist 0. Anders als die Plausibilitätsfehler der Entitäten erreichen
+ * diese Werte das Modell nie: Die Eingabe wird nicht übernommen, der alte Wert bleibt. Wertebereiche (zu klein, zu groß) prüft der Validator, nicht
  * die Eingabe; {@code INP-004} wurde dafür vorgesehen und nie ausgegeben, er bleibt unvergeben. Codes sind stabil und
  * werden nie wiederverwendet.
  *
@@ -20,7 +20,9 @@ public enum InputIssue implements Issue {
 	/** &1 = Feld, &2 = getippter Text. */
 	NOT_A_DATE("INP-002", Severity.ERROR, "&1: „&2“ ist kein gültiges Datum, z. B. 31.12.2026."),
 	/** &1 = Feld, &2 = getippter Text. */
-	NOT_A_TIME("INP-003", Severity.ERROR, "&1: „&2“ ist keine gültige Uhrzeit, z. B. 19:30.");
+	NOT_A_TIME("INP-003", Severity.ERROR, "&1: „&2“ ist keine gültige Uhrzeit, z. B. 19:30."),
+	/** &1 = Feld. */
+	ZERO_AMOUNT("INP-005", Severity.ERROR, "&1: Der Betrag darf nicht 0 sein.");
 
 	private final String code;
 	private final Severity severity;

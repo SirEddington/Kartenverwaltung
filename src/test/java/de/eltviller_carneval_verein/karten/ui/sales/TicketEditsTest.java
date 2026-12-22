@@ -23,6 +23,7 @@ import org.junit.jupiter.api.Test;
 import de.eltviller_carneval_verein.karten.model.Booking;
 import de.eltviller_carneval_verein.karten.model.Event;
 import de.eltviller_carneval_verein.karten.model.PaymentStatus;
+import de.eltviller_carneval_verein.karten.model.Payments;
 import de.eltviller_carneval_verein.karten.model.Presentation;
 import de.eltviller_carneval_verein.karten.ui.input.ParsingTextFieldTreeTableCell;
 import de.eltviller_carneval_verein.karten.ui.input.TableInput;
@@ -332,17 +333,34 @@ class TicketEditsTest {
 		assertEquals(before, TicketEdits.Values.of(m1), "unverändert: gleicher Stand");
 
 		List<Consumer<Booking>> changes = List.of(b -> b.setLastName("Zander"), b -> b.setFirstName("Anja"),
-				b -> b.setEMail("a@example.org"), b -> b.setComment("Fenster"), b -> b.setPaymentStatus(PaymentStatus.CARD),
-				b -> b.setPaidAmount(1200), b -> b.setPrice(900), b -> b.setCollected(true),
-				b -> b.setReservationDate(LocalDate.of(2026, 1, 2)), b -> b.setPaymentDate(LocalDate.of(2026, 1, 3)),
+				b -> b.setEMail("a@example.org"), b -> b.setComment("Fenster"), b -> b.setPrice(900),
+				b -> b.setCollected(true), b -> b.setReservationDate(LocalDate.of(2026, 1, 2)),
 				b -> b.setCollectionDate(LocalDate.of(2026, 1, 4)));
 		for (Consumer<Booking> change : changes) {
 			Booking copy = m1.copy();
-			// Betrag und Datum stehen an einer Zahlung (KARV-199); Karte statt Bar bleibt eine Änderung
-			copy.setPaymentStatus(PaymentStatus.CASH);
 			TicketEdits.Values original = TicketEdits.Values.of(copy);
 			change.accept(copy);
 			assertNotEquals(original, TicketEdits.Values.of(copy), "jede Änderung eines Felds des Dialogs zählt");
+		}
+	}
+
+	/** Jede Änderung an den Zahlungen zählt, auch an der zweiten (KARV-199). */
+	@Test
+	void paymentOnlyChangeCountsAsChanged() {
+		LocalDate day = LocalDate.of(2026, 1, 3);
+		m1.setPrice(1800);
+		Payments.add(m1, PaymentStatus.CARD, 1500, day);
+		String second = Payments.add(m1, PaymentStatus.CASH, 200, day).getId();
+
+		List<Consumer<Booking>> changes = List.of(b -> Payments.add(b, PaymentStatus.CASH, 100, day),
+				b -> Payments.change(b, second, PaymentStatus.TRANSFER, 200, day), b -> Payments.change(b, second, PaymentStatus.CASH, 300, day),
+				b -> Payments.change(b, second, PaymentStatus.CASH, 200, null), b -> Payments.remove(b, second), Payments::removeAll);
+		for (Consumer<Booking> change : changes) {
+			Booking copy = m1.copy();
+			TicketEdits.Values original = TicketEdits.Values.of(copy);
+			assertEquals(original, TicketEdits.Values.of(copy.copy()), "gleiche Zahlungen: gleicher Stand");
+			change.accept(copy);
+			assertNotEquals(original, TicketEdits.Values.of(copy));
 		}
 	}
 

@@ -45,7 +45,9 @@
                 	<TreeTableColumn fx:id="colReservedOn" prefWidth="100.0" text="Reserviert am" />
                 	<TreeTableColumn fx:id="colPrice" prefWidth="65.0" text="Preis (€)" />
                 	<TreeTableColumn fx:id="colPaidAmount" prefWidth="75.0" text="Bezahlt (€)" />
-                	<TreeTableColumn fx:id="colPaymentStatus" prefWidth="110.0" text="Zahlungsstatus" />
+                	<TreeTableColumn fx:id="colPaymentStatus" prefWidth="110.0" text="Zahlungsart" />
+                	<!-- breit genug für "Noch 15,00 € offen" -->
+                	<TreeTableColumn fx:id="colPaymentState" prefWidth="120.0" text="Stand" />
                 	<TreeTableColumn fx:id="colPaidOn" prefWidth="90.0" text="Bezahlt am" />
                 	<TreeTableColumn fx:id="colCollected" prefWidth="75.0" text="Abgeholt" />
                 	<TreeTableColumn fx:id="colCollectedOn" prefWidth="95.0" text="Abgeholt am" />

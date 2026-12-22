@@ -346,6 +346,39 @@ class ParsingTextFieldTreeTableCellTest {
 		assertEquals(LocalDate.of(2026, 1, 1), dates[1]);
 	}
 
+	/** Ein lesbarer, aber abgelehnter Wert (Betrag 0): Der Commit-Handler läuft nicht, der alte Wert bleibt. */
+	@Test
+	void rejectedValueIsNotCommitted() throws Exception {
+		String[] result = onFx(() -> {
+			TreeTableView<TextRow> table = treeTable(new TextRow("15", true));
+			TreeTableColumn<TextRow, String> column = new TreeTableColumn<>("Betrag");
+			column.setEditable(true);
+			column.setCellValueFactory(cell -> new SimpleStringProperty(cell.getValue().getValue().text));
+			column.setCellFactory(ParsingTextFieldTreeTableCell.forTableColumn(new DefaultStringConverter(), InputIssue.NOT_A_NUMBER, "Betrag",
+					row -> null, null, null, text -> "0".equals(text) ? InputIssue.ZERO_AMOUNT : null));
+			column.setOnEditCommit(edit -> edit.getRowValue().getValue().text = edit.getNewValue());
+			table.getColumns().add(column);
+			// Die Meldung INP-005 braucht eine sichtbare Fußzeile, sonst öffnet StatusMessage einen Dialog und wartet
+			Stage stage = new Stage();
+			stage.setOpacity(0);
+			stage.setScene(new Scene(new VBox(table, new StatusLabel()), 300, 200));
+			stage.show();
+			try {
+				typeInto(table, 0, "0");
+				table.edit(-1, null);
+				String rejected = row(table, 0).text;
+				typeInto(table, 0, "-3");
+				table.edit(-1, null);
+				return new String[] { rejected, row(table, 0).text };
+			} finally {
+				stage.hide();
+			}
+		});
+
+		assertEquals("15", result[0]);
+		assertEquals("-3", result[1], "ein erlaubter Wert wird übernommen");
+	}
+
 	@Test
 	void escapeDiscardsTheInput() throws Exception {
 		// Die Tabelle beendet bei Esc selbst mit table.edit(-1, null): Das darf nicht als Übernahme gelten
