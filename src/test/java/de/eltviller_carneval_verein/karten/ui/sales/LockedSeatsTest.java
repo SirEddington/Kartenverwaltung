@@ -18,6 +18,7 @@ import de.eltviller_carneval_verein.karten.model.Booking;
 import de.eltviller_carneval_verein.karten.model.Event;
 import de.eltviller_carneval_verein.karten.model.Hall;
 import de.eltviller_carneval_verein.karten.model.PaymentStatus;
+import de.eltviller_carneval_verein.karten.model.TestPayments;
 import de.eltviller_carneval_verein.karten.model.Presentation;
 import de.eltviller_carneval_verein.karten.model.Seat;
 import de.eltviller_carneval_verein.karten.model.SeatStatus;
@@ -88,7 +89,7 @@ class LockedSeatsTest {
 		assertFalse(LockedSeats.isLocked(booking), "reserviert: die ältere lesbare Version zeigt den Sitz belegt");
 
 		booking.setLastName(null);
-		booking.setPaymentStatus(PaymentStatus.CASH);
+		TestPayments.pay(booking, PaymentStatus.CASH);
 		assertFalse(LockedSeats.isLocked(booking), "bezahlt");
 	}
 

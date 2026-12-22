@@ -33,6 +33,7 @@ import de.eltviller_carneval_verein.karten.model.Booking;
 import de.eltviller_carneval_verein.karten.model.Hall;
 import de.eltviller_carneval_verein.karten.model.Payment;
 import de.eltviller_carneval_verein.karten.model.PaymentStatus;
+import de.eltviller_carneval_verein.karten.model.TestPayments;
 import de.eltviller_carneval_verein.karten.model.Presentation;
 import de.eltviller_carneval_verein.karten.model.Seat;
 import de.eltviller_carneval_verein.karten.model.SeatingPlan;
@@ -169,7 +170,7 @@ class BookingPolicyTest {
 
 	@Test
 	void doubleSaleKeepsTheirsAndMovesMineWithoutPlace() {
-		Version mine = version(OWN, booking("m", "s1", b -> b.setPaymentStatus(PaymentStatus.CASH)));
+		Version mine = version(OWN, booking("m", "s1", b -> TestPayments.pay(b, PaymentStatus.CASH)));
 		Version theirs = version(OTHER, booking("t", "s1", b -> b.setLastName("Schulz")));
 		ObjectNode mineBefore = mine.payload().deepCopy();
 
@@ -249,7 +250,7 @@ class BookingPolicyTest {
 		Version base = version(THIRD, booking("x", "s1"));
 		Version cancelled = deletion(OTHER);
 		Version resold = version(OTHER, booking("y", "s1", b -> b.setLastName("Neu")));
-		Version mine = version(OWN, booking("x", "s1", b -> b.setPaymentStatus(PaymentStatus.CARD)));
+		Version mine = version(OWN, booking("x", "s1", b -> TestPayments.pay(b, PaymentStatus.CARD)));
 
 		Resolution resolution = POLICY.resolve(input(S1, base, mine, resold, cancelled, resold));
 
@@ -563,7 +564,7 @@ class BookingPolicyTest {
 		Version theirSeat = version(OTHER, "save-b", booking("t", "s1", b -> b.setLastName("Tom")));
 		boolean moves = action == ForeignAction.MOVE_TO_S4 || action == ForeignAction.MOVE_TO_S4_THEN_S5;
 		Version theirM = switch (action) {
-		case EDIT -> child(OTHER, "save-b", base, source.booking(b -> b.setPaymentStatus(PaymentStatus.CARD)));
+		case EDIT -> child(OTHER, "save-b", base, source.booking(b -> TestPayments.pay(b, PaymentStatus.CARD)));
 		case CANCEL -> child(OTHER, "save-b", base, null);
 		case MOVE_TO_S4, MOVE_TO_S4_THEN_S5 -> child(OTHER, "save-b", base, null, VersionMarks.NONE.withMovedTo(s4));
 		};
@@ -719,7 +720,7 @@ class BookingPolicyTest {
 		Version m = version(THIRD, "save-0", booking("m", "s1"));
 		world.claim(S1, m);
 		Version replaced = child(OWN, "save-r", m, booking("y", "s1"), VersionMarks.NONE.withMovedTo(S2));
-		Version edited = child(OTHER, "save-e", m, booking("m", "s1", b -> b.setPaymentStatus(PaymentStatus.CARD)));
+		Version edited = child(OTHER, "save-e", m, booking("m", "s1", b -> TestPayments.pay(b, PaymentStatus.CARD)));
 		world.claim(S2, version(OWN, "save-r", booking("m", "s2"), VersionMarks.NONE.withMovedFrom(S1)));
 		world.claim(S1, ownWinsSeat ? replaced : edited);
 		world.lose(S1, ownWinsSeat ? edited : replaced);
@@ -768,7 +769,7 @@ class BookingPolicyTest {
 		Version replaced = child(OWN, "save-a", m, booking("y", "s1"), VersionMarks.NONE.withMovedTo(S2));
 		Version editedY = child(OWN, "save-b", replaced, booking("y", "s1", b -> b.setComment("geändert")));
 		world.claim(S2, version(OWN, "save-a", booking("m", "s2"), VersionMarks.NONE.withMovedFrom(S1)));
-		world.claim(S1, child(OTHER, "save-e", m, booking("m", "s1", b -> b.setPaymentStatus(PaymentStatus.CARD))));
+		world.claim(S1, child(OTHER, "save-e", m, booking("m", "s1", b -> TestPayments.pay(b, PaymentStatus.CARD))));
 		world.lose(S1, replaced);
 		world.lose(S1, editedY);
 
@@ -793,7 +794,7 @@ class BookingPolicyTest {
 		Version moved = child(OWN, "save-a", m, null, VersionMarks.NONE.withMovedTo(S1));
 		world.claim(S3, moved);
 		world.claim(S3, child(THIRD, "save-z", moved, booking("z", "s3")));
-		world.lose(S3, child(OTHER, "save-e", m, booking("m", "s3", b -> b.setPaymentStatus(PaymentStatus.CARD))));
+		world.lose(S3, child(OTHER, "save-e", m, booking("m", "s3", b -> TestPayments.pay(b, PaymentStatus.CARD))));
 		world.claim(S1, version(OTHER, "save-t", booking("t", "s1")));
 		world.lose(S1, version(OWN, "save-a", booking("m", "s1"), VersionMarks.NONE.withMovedFrom(S3)));
 
@@ -823,7 +824,7 @@ class BookingPolicyTest {
 		world.claim(S1, m);
 		world.claim(S2, n);
 		Version nOnS1 = child(OWN, "save-t", m, booking("n", "s1"), new VersionMarks(S2, S2, false));
-		Version edited = child(OTHER, "save-e", m, booking("m", "s1", b -> b.setPaymentStatus(PaymentStatus.CARD)));
+		Version edited = child(OTHER, "save-e", m, booking("m", "s1", b -> TestPayments.pay(b, PaymentStatus.CARD)));
 		world.claim(S2, child(OWN, "save-t", n, booking("m", "s2"), new VersionMarks(S1, S1, false)));
 		world.claim(S1, ownWinsSeat ? nOnS1 : edited);
 		world.lose(S1, ownWinsSeat ? edited : nOnS1);
@@ -948,7 +949,7 @@ class BookingPolicyTest {
 		world.claim(S1, m);
 		world.claim(S2, n);
 		Version mOnS2 = child(OWN, "save-k", n, booking("m", "s2"), new VersionMarks(S3, S1, false));
-		Version edited = child(OTHER, "save-e", n, booking("n", "s2", b -> b.setPaymentStatus(PaymentStatus.CARD)));
+		Version edited = child(OTHER, "save-e", n, booking("n", "s2", b -> TestPayments.pay(b, PaymentStatus.CARD)));
 		world.claim(S1, child(OWN, "save-k", m, null, VersionMarks.NONE.withMovedTo(S2)));
 		world.claim(S3, version(OWN, "save-k", booking("n", "s3"), VersionMarks.NONE.withMovedFrom(S2)));
 		world.claim(S2, ownWinsSeat ? mOnS2 : edited);
@@ -1304,7 +1305,7 @@ class BookingPolicyTest {
 
 		// Meine hat storniert, Deren dieselbe Buchung geändert
 		Version myDeletion = deletion(OWN);
-		Version theirEdit = version(OTHER, booking("x", "s1", b -> b.setPaymentStatus(PaymentStatus.CASH)));
+		Version theirEdit = version(OTHER, booking("x", "s1", b -> TestPayments.pay(b, PaymentStatus.CASH)));
 		Resolution won = POLICY.resolve(input(S1, base, myDeletion, theirEdit, theirEdit));
 
 		assertTrue(won.deleted());
@@ -1451,14 +1452,14 @@ class BookingPolicyTest {
 	@Test
 	void sameBookingMergesByGroup() {
 		Version base = version(THIRD, booking("x", "s1"));
-		Version mine = version(OWN, booking("x", "s1", b -> b.setPaymentStatus(PaymentStatus.CASH)));
+		Version mine = version(OWN, booking("x", "s1", b -> TestPayments.pay(b, PaymentStatus.CASH)));
 		Version theirs = version(OTHER, booking("x", "s1", b -> b.setComment("Rollstuhl mitbringen")));
 
 		Resolution resolution = POLICY.resolve(input(S1, base, mine, theirs, theirs));
 
 		assertFalse(resolution.deleted());
 		assertEquals(written(booking("x", "s1", b -> {
-			b.setPaymentStatus(PaymentStatus.CASH);
+			TestPayments.pay(b, PaymentStatus.CASH);
 			b.setComment("Rollstuhl mitbringen");
 		})), resolution.payload());
 		assertNull(resolution.note());
@@ -1492,10 +1493,8 @@ class BookingPolicyTest {
 
 	/** Bar bezahlt mit dem Betrag {@code paidAmount}. */
 	private static Consumer<Booking> paid(int paidAmount) {
-		return b -> {
-			b.setPaymentStatus(PaymentStatus.CASH);
-			b.setPaidAmount(paidAmount);
-		};
+		// feste Kennung: unabhängig gebaute Buchungen müssen gleich sein
+		return b -> TestPayments.pay(b, Payment.V1_ID, PaymentStatus.CASH, paidAmount, null);
 	}
 
 	private static Consumer<Booking> price(Integer cents) {
@@ -1564,12 +1563,12 @@ class BookingPolicyTest {
 		// schon bezahlt: Meine ändert den Preis (die Abweichung meldet SEA-020), Deren nur die Zahlart
 		Version base = version(THIRD, booking("x", "s1", both(price(2000), paid(2000))));
 		Version mine = version(OWN, booking("x", "s1", both(price(2500), paid(2000))));
-		Version theirs = version(OTHER, booking("x", "s1", both(price(2000), both(paid(2000), b -> b.setPaymentStatus(PaymentStatus.CARD)))));
+		Version theirs = version(OTHER, booking("x", "s1", both(price(2000), both(paid(2000), b -> TestPayments.pay(b, PaymentStatus.CARD)))));
 
 		Resolution resolution = POLICY.resolve(input(S1, base, mine, theirs, theirs));
 
 		assertEquals(
-				written(booking("x", "s1", both(price(2500), both(paid(2000), b -> b.setPaymentStatus(PaymentStatus.CARD))))),
+				written(booking("x", "s1", both(price(2500), both(paid(2000), b -> TestPayments.pay(b, PaymentStatus.CARD))))),
 				resolution.payload());
 		assertNull(resolution.note());
 	}
@@ -2193,9 +2192,9 @@ class BookingPolicyTest {
 		})));
 		Version bd = world.claim(mia, world.version(b, m0, null, TrailFixture.to(TrailFixture.seat("s1"))));
 		Version ae = world.beside(mia, world.version(a, m0, TrailFixture.withoutPlace("m",
-				x -> x.setPaymentStatus(PaymentStatus.CARD))));
+				x -> TestPayments.pay(x, PaymentStatus.CARD))));
 		ObjectNode merged = TrailFixture.withoutPlace("m", x -> {
-			x.setPaymentStatus(PaymentStatus.CARD);
+			TestPayments.pay(x, PaymentStatus.CARD);
 			x.setComment("Fenster");
 		});
 		ObjectNode revived = TrailFixture.withoutPlace("m", x -> x.setComment("Fenster"));
@@ -2710,7 +2709,7 @@ class BookingPolicyTest {
 		Version seated = world.claim(s3, world.version(TrailFixture.THIRD, null, TrailFixture.booking("m", "s3")));
 		world.claim(s3, world.version(TrailFixture.OWN, "save-b", seated, null, TrailFixture.to(s1)));
 		world.beside(s3, world.version(TrailFixture.OTHER, seated, TrailFixture.booking("m", "s3",
-				x -> x.setPaymentStatus(PaymentStatus.CARD))));
+				x -> TestPayments.pay(x, PaymentStatus.CARD))));
 		world.claim(s1, world.version(TrailFixture.OTHER, null, TrailFixture.booking("t", "s1")));
 		Version arrival = world.beside(s1, world.version(TrailFixture.OWN, "save-b", null, TrailFixture.booking("m", "s1"),
 				TrailFixture.from(s3)));
@@ -2733,21 +2732,21 @@ class BookingPolicyTest {
 		UnitKey s1 = TrailFixture.seat("s1");
 		Version m0 = world.claim(s1, world.version(TrailFixture.THIRD, null, TrailFixture.booking("m", "s1")));
 		Version ae1 = world.claim(s1, world.version(TrailFixture.OWN, m0, TrailFixture.booking("m", "s1",
-				x -> x.setPaymentStatus(PaymentStatus.CARD))));
+				x -> TestPayments.pay(x, PaymentStatus.CARD))));
 		Version be1 = world.beside(s1, world.version(TrailFixture.OTHER, m0, TrailFixture.booking("m", "s1",
 				x -> x.setComment("B"))));
 		Version r = world.claim(s1, world.merge(TrailFixture.OTHER, "save-r", List.of(ae1, be1),
 				TrailFixture.booking("m", "s1", x -> {
-					x.setPaymentStatus(PaymentStatus.CARD);
+					TestPayments.pay(x, PaymentStatus.CARD);
 					x.setComment("B");
 				})));
 		world.claim(s1, world.version(TrailFixture.THIRD, r, TrailFixture.booking("m", "s1", x -> {
-			x.setPaymentStatus(PaymentStatus.CARD);
+			TestPayments.pay(x, PaymentStatus.CARD);
 			x.setComment("B");
 			x.setFirstName("C");
 		})));
 		Version stale = world.beside(s1, world.version(TrailFixture.OWN, ae1, TrailFixture.booking("m", "s1", x -> {
-			x.setPaymentStatus(PaymentStatus.CARD);
+			TestPayments.pay(x, PaymentStatus.CARD);
 			x.setPrice(2500);
 		})));
 
@@ -2777,7 +2776,7 @@ class BookingPolicyTest {
 		world.claim(s1, world.version(TrailFixture.THIRD, revival, TrailFixture.booking("m", "s1",
 				x -> x.setComment("F"))));
 		Version mine = world.beside(s1, world.version(TrailFixture.OWN, base, TrailFixture.booking("m", "s1",
-				x -> x.setPaymentStatus(PaymentStatus.CARD))));
+				x -> TestPayments.pay(x, PaymentStatus.CARD))));
 
 		Resolution resolution = new BookingPolicy().resolve(world.input(s1, base, List.of(mine)));
 

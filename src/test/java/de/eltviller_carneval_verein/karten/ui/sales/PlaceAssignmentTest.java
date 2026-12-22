@@ -16,6 +16,7 @@ import de.eltviller_carneval_verein.karten.model.Booking;
 import de.eltviller_carneval_verein.karten.model.Event;
 import de.eltviller_carneval_verein.karten.model.Hall;
 import de.eltviller_carneval_verein.karten.model.PaymentStatus;
+import de.eltviller_carneval_verein.karten.model.TestPayments;
 import de.eltviller_carneval_verein.karten.model.Presentation;
 import de.eltviller_carneval_verein.karten.model.Seat;
 import de.eltviller_carneval_verein.karten.model.SeatingPlan;
@@ -73,7 +74,7 @@ class PlaceAssignmentTest {
 		Syncs.sync(presentation, plan);
 		bookingOf(leftovers).setComment("storniert");
 		bookingOf(leftovers).setFirstName("Anna");
-		bookingOf(paid).setPaymentStatus(PaymentStatus.CASH);
+		TestPayments.pay(bookingOf(paid), PaymentStatus.CASH);
 
 		assertEquals(List.of(leftovers), PlaceAssignment.freeSeats(presentation, plan));
 		assertTrue(PlaceAssignment.isFree(presentation, leftovers));

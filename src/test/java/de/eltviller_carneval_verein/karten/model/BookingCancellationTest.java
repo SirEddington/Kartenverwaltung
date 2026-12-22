@@ -27,7 +27,7 @@ class BookingCancellationTest {
 		Presentation presentation = new Presentation();
 		Booking booking = onSeat(presentation, "Müller");
 		booking.setComment("Fensterplatz");
-		booking.setPaymentStatus(PaymentStatus.CASH);
+		TestPayments.pay(booking, PaymentStatus.CASH);
 		booking.setPrice(1800);
 		String idBefore = booking.getId();
 
@@ -35,7 +35,7 @@ class BookingCancellationTest {
 
 		assertTrue(presentation.getBookings().contains(booking));
 		assertFalse(booking.hasData());
-		assertEquals(PaymentStatus.NONE, booking.getPaymentStatus());
+		assertEquals(List.of(), booking.getPayments());
 		assertEquals(null, booking.getPrice(), "Einzelpreis gehört zur stornierten Buchung");
 		assertEquals("s-1", booking.getSeatId());
 		assertEquals("Tisch A1, Sitz 1", booking.getPlaceLabel());
@@ -76,7 +76,7 @@ class BookingCancellationTest {
 		Presentation presentation = new Presentation();
 		presentation.changePrice(2000);
 		Booking booking = onSeat(presentation, "Müller");
-		booking.setPaymentStatus(PaymentStatus.CASH);
+		TestPayments.pay(booking, PaymentStatus.CASH);
 
 		Booking after = BookingCancellation.withLastName(booking, null);
 
@@ -123,7 +123,7 @@ class BookingCancellationTest {
 	void leavesData_bei_bezahlter_Buchung() {
 		Booking booking = new Booking();
 		booking.setLastName("Müller");
-		booking.setPaymentStatus(PaymentStatus.CARD);
+		TestPayments.pay(booking, PaymentStatus.CARD);
 
 		assertTrue(leaves(booking, ""));
 	}

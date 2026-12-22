@@ -19,9 +19,6 @@ import com.fasterxml.jackson.annotation.JsonSetter;
 import com.fasterxml.jackson.annotation.Nulls;
 import com.fasterxml.jackson.databind.JsonNode;
 
-import javafx.beans.property.ObjectProperty;
-import javafx.beans.property.SimpleObjectProperty;
-
 /**
  * Die Buchung eines Sitzes in einer {@link Presentation Vorstellung}: Verkaufsdaten plus eine Momentaufnahme des
  * Platzes (Reihenbuchstabe, Tisch- und Sitznummer, Kategorie, Rollstuhlkennzeichen). Die Buchung zeigt über
@@ -341,81 +338,6 @@ public class Booking {
 		return payments.stream().map(Payment::getDate).filter(Objects::nonNull).min(Comparator.naturalOrder()).orElse(null);
 	}
 	// <-- Zahlungen, abgeleitet
-
-	// Übergangshüllen für die alten Zahlfelder (KARV-199), nur bis zur Umstellung der Oberfläche und der Tests -->
-	/** {@link PaymentStatus#NONE} ohne Zahlung, sonst die Art der ersten Zahlung. */
-	@JsonIgnore
-	@Deprecated(forRemoval = true)
-	public PaymentStatus getPaymentStatus() {
-		return payments.isEmpty() ? PaymentStatus.NONE : payments.get(0).getMethod();
-	}
-
-	/** Eine neue Eigenschaft mit dem Wert von {@link #getPaymentStatus()}; sie folgt späteren Änderungen nicht. */
-	@JsonIgnore
-	@Deprecated(forRemoval = true)
-	public ObjectProperty<PaymentStatus> getPaymentStatusProperty() {
-		return new SimpleObjectProperty<>(getPaymentStatus());
-	}
-
-	/**
-	 * {@link PaymentStatus#NONE} (auch {@code null}) entfernt alle Zahlungen. Sonst bekommt die erste Zahlung die Art;
-	 * ohne Zahlung entsteht eine neue ohne Betrag und Datum mit der Kennung {@value Payment#V1_ID}, wie bei der
-	 * Umwandlung alter Buchungen: Sie steht für das alte Feld, und zwei Rechner, die dieselbe Buchung so bezahlen, haben
-	 * dieselbe Zahlung.
-	 */
-	@JsonIgnore
-	@Deprecated(forRemoval = true)
-	public void setPaymentStatus(PaymentStatus paymentStatus) {
-		if (paymentStatus == null || paymentStatus == PaymentStatus.NONE) {
-			setPayments(List.of());
-		} else if (payments.isEmpty()) {
-			setPayments(List.of(new Payment(Payment.V1_ID, paymentStatus, null, null)));
-		} else {
-			Payment first = payments.get(0);
-			replaceFirstPayment(first.with(paymentStatus, first.getAmount(), first.getDate()));
-		}
-	}
-
-	/** Der Betrag der ersten Zahlung; {@code null} ohne Zahlung oder bei einer Zahlung ohne Betrag. */
-	@JsonIgnore
-	@Deprecated(forRemoval = true)
-	public Integer getPaidAmount() {
-		return payments.isEmpty() ? null : payments.get(0).getAmount();
-	}
-
-	/** Setzt den Betrag der ersten Zahlung; ohne Zahlung geschieht nichts. */
-	@JsonIgnore
-	@Deprecated(forRemoval = true)
-	public void setPaidAmount(Integer paidAmount) {
-		if (!payments.isEmpty()) {
-			Payment first = payments.get(0);
-			replaceFirstPayment(first.with(first.getMethod(), paidAmount, first.getDate()));
-		}
-	}
-
-	/** Das Datum der ersten Zahlung; {@code null} ohne Zahlung. */
-	@JsonIgnore
-	@Deprecated(forRemoval = true)
-	public LocalDate getPaymentDate() {
-		return payments.isEmpty() ? null : payments.get(0).getDate();
-	}
-
-	/** Setzt das Datum der ersten Zahlung; ohne Zahlung geschieht nichts. */
-	@JsonIgnore
-	@Deprecated(forRemoval = true)
-	public void setPaymentDate(LocalDate paymentDate) {
-		if (!payments.isEmpty()) {
-			Payment first = payments.get(0);
-			replaceFirstPayment(first.with(first.getMethod(), first.getAmount(), paymentDate));
-		}
-	}
-
-	private void replaceFirstPayment(Payment first) {
-		List<Payment> changed = new ArrayList<>(payments);
-		changed.set(0, first);
-		setPayments(changed);
-	}
-	// <-- Übergangshüllen
 
 	/** Setzt den Einzelpreis; ist der Wert gleich dem Standardpreis der Vorstellung, gilt wieder der Standardpreis. */
 	@JsonIgnore

@@ -24,6 +24,7 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import de.eltviller_carneval_verein.karten.model.Booking;
 import de.eltviller_carneval_verein.karten.model.Payment;
 import de.eltviller_carneval_verein.karten.model.PaymentStatus;
+import de.eltviller_carneval_verein.karten.model.TestPayments;
 import de.eltviller_carneval_verein.karten.repository.BookingTrail.Kind;
 import de.eltviller_carneval_verein.karten.store.ConflictNote;
 import de.eltviller_carneval_verein.karten.store.UnitKey;
@@ -137,7 +138,7 @@ class BookingFateTest {
 
 	@Test
 	void e5ArrivedMoveTakesTheEdit() {
-		BookingFate fate = decide(kept(OWN, withoutPlace("m", b -> b.setPaymentStatus(PaymentStatus.CARD))),
+		BookingFate fate = decide(kept(OWN, withoutPlace("m", b -> TestPayments.pay(b, PaymentStatus.CARD))),
 				arrived(OTHER, S4, booking("m", "s4")), false);
 
 		assertEquals(S4, fate.carrier());
@@ -209,7 +210,7 @@ class BookingFateTest {
 	@Test
 	void e9OnUnassignedGivesDoubleSale() {
 		BookingTrail mine = failed(OWN, S1, booking("m", "s1", b -> b.setEMail("neu@example.org")));
-		BookingFate fate = decide(mine, kept(OTHER, withoutPlace("m", b -> b.setPaymentStatus(PaymentStatus.CARD))),
+		BookingFate fate = decide(mine, kept(OTHER, withoutPlace("m", b -> TestPayments.pay(b, PaymentStatus.CARD))),
 				false);
 
 		assertEquals(M, fate.carrier());

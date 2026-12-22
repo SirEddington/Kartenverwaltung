@@ -19,6 +19,7 @@ import de.eltviller_carneval_verein.karten.model.Booking;
 import de.eltviller_carneval_verein.karten.model.Event;
 import de.eltviller_carneval_verein.karten.model.Hall;
 import de.eltviller_carneval_verein.karten.model.PaymentStatus;
+import de.eltviller_carneval_verein.karten.model.TestPayments;
 import de.eltviller_carneval_verein.karten.model.Presentation;
 import de.eltviller_carneval_verein.karten.model.SeatingPlan;
 import de.eltviller_carneval_verein.karten.model.Table;
@@ -61,7 +62,7 @@ class PlanFreezerTest {
 		BookingSyncService.prepare(event, hallLookup, tracker, p -> Set.of());
 		Booking paid = paidBooking(event);
 		paid.setLastName("Müller");
-		paid.setPaymentStatus(PaymentStatus.CASH);
+		TestPayments.pay(paid, PaymentStatus.CASH);
 		tracker.markSaved(event);
 		return event;
 	}

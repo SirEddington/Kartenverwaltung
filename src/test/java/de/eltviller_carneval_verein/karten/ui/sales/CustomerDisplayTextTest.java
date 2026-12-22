@@ -15,6 +15,7 @@ import de.eltviller_carneval_verein.karten.model.Booking;
 import de.eltviller_carneval_verein.karten.model.Event;
 import de.eltviller_carneval_verein.karten.model.Hall;
 import de.eltviller_carneval_verein.karten.model.PaymentStatus;
+import de.eltviller_carneval_verein.karten.model.TestPayments;
 import de.eltviller_carneval_verein.karten.model.Presentation;
 import de.eltviller_carneval_verein.karten.model.SeatingPlan;
 import de.eltviller_carneval_verein.karten.store.UnitKey;
@@ -87,7 +88,7 @@ class CustomerDisplayTextTest {
 	@Test
 	void paidSeatIsTaken() {
 		Booking seat = new TestBookings().booking(presentation, 1, 1);
-		seat.setPaymentStatus(PaymentStatus.CASH);
+		TestPayments.pay(seat, PaymentStatus.CASH);
 
 		assertTrue(CustomerDisplayText.isTaken(seat));
 	}

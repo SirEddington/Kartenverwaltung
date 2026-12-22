@@ -633,12 +633,10 @@ class BookingMoveTest {
 		Booking a = reserve(seat1, "Meier");
 		a.setFirstName("Anna");
 		a.setEMail("anna@example.org");
-		a.setPaymentStatus(PaymentStatus.CARD);
 		a.setPrice(1500);
-		a.setPaidAmount(1400);
+		Payment payment = TestPayments.pay(a, PaymentStatus.CARD, 1400, LocalDate.of(2026, 11, 2));
 		a.setCollected(true);
 		a.setReservationDate(LocalDate.of(2026, 11, 1));
-		a.setPaymentDate(LocalDate.of(2026, 11, 2));
 		a.setCollectionDate(LocalDate.of(2026, 11, 3));
 		a.setComment("Fensterplatz");
 		a.getUnknown().put("x-test-feld", TextNode.valueOf("wert"));
@@ -656,12 +654,10 @@ class BookingMoveTest {
 		assertEquals("Meier", a.getLastName());
 		assertEquals("Anna", a.getFirstName());
 		assertEquals("anna@example.org", a.getEMail());
-		assertEquals(PaymentStatus.CARD, a.getPaymentStatus());
-		assertEquals(1400, a.getPaidAmount());
+		assertEquals(List.of(new Payment(payment.getId(), PaymentStatus.CARD, 1400, LocalDate.of(2026, 11, 2))), a.getPayments());
 		assertEquals(1500, a.getPrice());
 		assertTrue(a.isCollected());
 		assertEquals(LocalDate.of(2026, 11, 1), a.getReservationDate());
-		assertEquals(LocalDate.of(2026, 11, 2), a.getPaymentDate());
 		assertEquals(LocalDate.of(2026, 11, 3), a.getCollectionDate());
 		assertEquals("Fensterplatz", a.getComment());
 		assertEquals(before.getUnknown().asMap(), a.getUnknown().asMap());

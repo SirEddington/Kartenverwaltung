@@ -21,7 +21,9 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import de.eltviller_carneval_verein.karten.model.Booking;
 import de.eltviller_carneval_verein.karten.model.CashRegister;
 import de.eltviller_carneval_verein.karten.model.Event;
+import de.eltviller_carneval_verein.karten.model.Payment;
 import de.eltviller_carneval_verein.karten.model.PaymentStatus;
+import de.eltviller_carneval_verein.karten.model.TestPayments;
 import de.eltviller_carneval_verein.karten.model.Presentation;
 
 /** Die Feldgruppen müssen genau die Felder abdecken, die {@link UnitMapper} speichert. */
@@ -48,11 +50,9 @@ class FieldGroupsTest {
 		booking.setCategory("Parkett");
 		booking.setWheelchairAccessible(true);
 		booking.setPrice(1500);
-		booking.setPaymentStatus(PaymentStatus.CASH);
-		booking.setPaidAmount(1500);
+		TestPayments.pay(booking, Payment.V1_ID, PaymentStatus.CASH, 1500, LocalDate.of(2026, 10, 2));
 		booking.setCollected(true);
 		booking.setReservationDate(LocalDate.of(2026, 10, 1));
-		booking.setPaymentDate(LocalDate.of(2026, 10, 2));
 		booking.setCollectionDate(LocalDate.of(2026, 10, 3));
 		booking.setLastName("Müller");
 		booking.setFirstName("Anna");

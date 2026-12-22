@@ -17,6 +17,7 @@ import de.eltviller_carneval_verein.karten.model.Booking;
 import de.eltviller_carneval_verein.karten.model.Event;
 import de.eltviller_carneval_verein.karten.model.Payment;
 import de.eltviller_carneval_verein.karten.model.PaymentStatus;
+import de.eltviller_carneval_verein.karten.model.TestPayments;
 import de.eltviller_carneval_verein.karten.model.Presentation;
 import de.eltviller_carneval_verein.karten.ui.event.BookingTreeAccess;
 import de.eltviller_carneval_verein.karten.ui.sales.SelectionSummary.Line;
@@ -82,23 +83,23 @@ class MoneyConsistencyTest {
 		adler.setLastName("Adler");
 		becker = places.booking(presentation, "A", 1, 2);
 		becker.setLastName("Becker");
-		becker.setPaymentStatus(PaymentStatus.CASH);
+		TestPayments.pay(becker, PaymentStatus.CASH);
 
 		presentation.changePrice(NEW_PRICE);
 
 		cardWithoutName = places.booking(presentation, "A", 1, 3);
-		cardWithoutName.setPaymentStatus(PaymentStatus.CARD);
+		TestPayments.pay(cardWithoutName, PaymentStatus.CARD);
 		dorn = places.booking(presentation, "A", 1, 4);
 		dorn.setLastName("Dorn");
-		dorn.setPaymentStatus(PaymentStatus.CARD);
+		TestPayments.pay(dorn, PaymentStatus.CARD);
 		dorn.setEffectivePrice(ABOVE_PRICE);
 		ehrlich = places.booking(presentation, "A", 2, 1);
 		ehrlich.setLastName("Ehrlich");
 		ehrlich.setEffectivePrice(0);
-		ehrlich.setPaymentStatus(PaymentStatus.CASH);
+		TestPayments.pay(ehrlich, PaymentStatus.CASH);
 		fuchs = places.booking(presentation, "A", 2, 1);
 		fuchs.setLastName("Fuchs");
-		fuchs.setPaymentStatus(PaymentStatus.TRANSFER);
+		TestPayments.pay(fuchs, PaymentStatus.TRANSFER);
 		fuchs.setUnassigned(true);
 		graf = places.booking(presentation, "A", 2, 2);
 		graf.setLastName("Graf");

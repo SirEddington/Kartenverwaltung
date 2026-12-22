@@ -22,7 +22,9 @@ import com.fasterxml.jackson.core.JsonProcessingException;
 import de.eltviller_carneval_verein.karten.model.Booking;
 import de.eltviller_carneval_verein.karten.model.Event;
 import de.eltviller_carneval_verein.karten.model.Hall;
+import de.eltviller_carneval_verein.karten.model.Payment;
 import de.eltviller_carneval_verein.karten.model.PaymentStatus;
+import de.eltviller_carneval_verein.karten.model.TestPayments;
 import de.eltviller_carneval_verein.karten.model.Presentation;
 import de.eltviller_carneval_verein.karten.model.Seat;
 import de.eltviller_carneval_verein.karten.model.SeatingPlan;
@@ -62,10 +64,10 @@ class PlanEditsEndToEndTest {
 	}
 
 	/** Was eine Buchung an Daten trägt; Momentaufnahme, Sitz-Id und "Ohne Platz" gehören nicht dazu. */
-	private record Data(String lastName, String firstName, String eMail, String comment, PaymentStatus paymentStatus, Integer price,
+	private record Data(String lastName, String firstName, String eMail, String comment, List<Payment> payments, Integer price,
 			int effectivePrice, boolean collected) {
 		static Data of(Booking booking) {
-			return new Data(booking.getLastName(), booking.getFirstName(), booking.getEMail(), booking.getComment(), booking.getPaymentStatus(),
+			return new Data(booking.getLastName(), booking.getFirstName(), booking.getEMail(), booking.getComment(), booking.getPayments(),
 					booking.getPrice(), booking.getEffectivePrice(), booking.isCollected());
 		}
 	}
@@ -123,14 +125,14 @@ class PlanEditsEndToEndTest {
 
 		Booking card = booking(presentation, 1, 1);
 		card.setLastName("Schmidt");
-		card.setPaymentStatus(PaymentStatus.CARD);
+		TestPayments.pay(card, PaymentStatus.CARD);
 
 		Booking cash = booking(presentation, 2, 2);
 		cash.setLastName("Müller");
 		cash.setFirstName("Hans");
 		cash.setEMail("hans.mueller@example.de");
 		cash.setPrice(INDIVIDUAL_PRICE);
-		cash.setPaymentStatus(PaymentStatus.CASH);
+		TestPayments.pay(cash, PaymentStatus.CASH);
 		cash.setCollected(true);
 
 		Booking reserved = booking(presentation, 3, 2);
@@ -239,7 +241,8 @@ class PlanEditsEndToEndTest {
 		Booking mueller = byLastName(p, "Müller");
 		assertTrue(mueller.isUnassigned(), "Müller ist ohne Platz");
 		assertEquals(INDIVIDUAL_PRICE, mueller.getPrice(), "Müllers Einzelpreis bleibt");
-		assertEquals(PaymentStatus.CASH, mueller.getPaymentStatus(), "Müller bleibt bar bezahlt");
+		assertEquals(List.of(new Payment(Payment.V1_ID, PaymentStatus.CASH, null, null)), mueller.getPayments(),
+				"Müller bleibt bar bezahlt");
 		assertEquals(f.seatA2s2(), mueller.getSeatId(), "die alte Sitz-Id bleibt als Teil der Momentaufnahme");
 		assertEquals(2, mueller.getTableNumber(), "Momentaufnahme bisher Tisch A2");
 		assertEquals(2, mueller.getSeatNumber(), "Momentaufnahme bisher Sitz 2");

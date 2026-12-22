@@ -33,7 +33,7 @@ class PresentationPriceTest {
 		empty = presentation.addBooking();
 
 		paid = presentation.addBooking();
-		paid.setPaymentStatus(PaymentStatus.CASH);
+		TestPayments.pay(paid, PaymentStatus.CASH);
 		paid.setPrice(3000);
 	}
 
@@ -154,6 +154,6 @@ class PresentationPriceTest {
 		Booking loadedPaid = loaded.getBookings().get(2);
 		assertSame(loaded, loadedPaid.getParent());
 		assertEquals(Integer.valueOf(3000), loadedPaid.getPrice());
-		assertEquals(PaymentStatus.CASH, loadedPaid.getPaymentStatus());
+		assertEquals(List.of(new Payment(Payment.V1_ID, PaymentStatus.CASH, null, null)), loadedPaid.getPayments());
 	}
 }

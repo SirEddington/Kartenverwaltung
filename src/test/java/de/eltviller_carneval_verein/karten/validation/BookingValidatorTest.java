@@ -13,6 +13,7 @@ import de.eltviller_carneval_verein.karten.model.Booking;
 import de.eltviller_carneval_verein.karten.model.Event;
 import de.eltviller_carneval_verein.karten.model.Payment;
 import de.eltviller_carneval_verein.karten.model.PaymentStatus;
+import de.eltviller_carneval_verein.karten.model.TestPayments;
 import de.eltviller_carneval_verein.karten.model.Presentation;
 import de.eltviller_carneval_verein.karten.util.MoneyFormat;
 
@@ -271,7 +272,7 @@ class BookingValidatorTest {
 	void paidWithOwnPriceIsFine() {
 		Booking booking = booking();
 		booking.setPrice(500);
-		booking.setPaymentStatus(PaymentStatus.CARD);
+		TestPayments.pay(booking, PaymentStatus.CARD);
 		booking.setLastName("Müller");
 		datedForActions(booking);
 
@@ -282,7 +283,7 @@ class BookingValidatorTest {
 	void collectedAndPaidIsFine() {
 		Booking booking = booking();
 		booking.setCollected(true);
-		booking.setPaymentStatus(PaymentStatus.CASH);
+		TestPayments.pay(booking, PaymentStatus.CASH);
 		booking.setLastName("Müller");
 		datedForActions(booking);
 
@@ -358,7 +359,7 @@ class BookingValidatorTest {
 	@Test
 	void paidWithZeroPriceIsNoWarning() {
 		Booking booking = booking();
-		booking.setPaymentStatus(PaymentStatus.CASH);
+		TestPayments.pay(booking, PaymentStatus.CASH);
 		booking.setLastName("Muster");
 		datedForActions(booking);
 		booking.setPrice(0);
@@ -369,7 +370,7 @@ class BookingValidatorTest {
 	@Test
 	void paidWithoutLastNameIsAWarningNamingThePlace() {
 		Booking booking = booking();
-		booking.setPaymentStatus(PaymentStatus.CARD);
+		TestPayments.pay(booking, PaymentStatus.CARD);
 		datedForActions(booking);
 
 		ValidationIssue issue = only(BookingValidator.validate(booking));
@@ -382,7 +383,7 @@ class BookingValidatorTest {
 	@Test
 	void blankLastNameCountsAsMissing() {
 		Booking booking = booking();
-		booking.setPaymentStatus(PaymentStatus.TRANSFER);
+		TestPayments.pay(booking, PaymentStatus.TRANSFER);
 
 		for (String lastName : new String[] { null, "", "   " }) {
 			booking.setLastName(lastName);
@@ -395,7 +396,7 @@ class BookingValidatorTest {
 	void firstNameAloneDoesNotCount() {
 		// Der Nachname entscheidet auch bei Booking.isReserved(); nur ein Vorname ergibt keine Reservierung
 		Booking booking = booking();
-		booking.setPaymentStatus(PaymentStatus.CASH);
+		TestPayments.pay(booking, PaymentStatus.CASH);
 		booking.setFirstName("Anna");
 		datedForActions(booking);
 

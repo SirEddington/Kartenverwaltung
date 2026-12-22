@@ -11,6 +11,7 @@ import org.junit.jupiter.api.Test;
 import de.eltviller_carneval_verein.karten.model.Booking;
 import de.eltviller_carneval_verein.karten.model.Event;
 import de.eltviller_carneval_verein.karten.model.PaymentStatus;
+import de.eltviller_carneval_verein.karten.model.TestPayments;
 import de.eltviller_carneval_verein.karten.model.Presentation;
 
 class SeatSelectionSplitTest {
@@ -30,7 +31,7 @@ class SeatSelectionSplitTest {
 
 	private Booking soldSeat(int number) {
 		Booking booking = bookings.booking(presentation, 1, number);
-		booking.setPaymentStatus(PaymentStatus.CASH);
+		TestPayments.pay(booking, PaymentStatus.CASH);
 		return booking;
 	}
 

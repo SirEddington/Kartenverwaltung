@@ -52,6 +52,7 @@ import de.eltviller_carneval_verein.karten.model.Event;
 import de.eltviller_carneval_verein.karten.model.Hall;
 import de.eltviller_carneval_verein.karten.model.Payment;
 import de.eltviller_carneval_verein.karten.model.PaymentStatus;
+import de.eltviller_carneval_verein.karten.model.TestPayments;
 import de.eltviller_carneval_verein.karten.model.Payments;
 import de.eltviller_carneval_verein.karten.model.Presentation;
 import de.eltviller_carneval_verein.karten.model.Requires;
@@ -2434,7 +2435,7 @@ class ConflictScenarioTest {
 		assertTrue(BookingSync.assign(b.friday(), b.plan(), bMia, b.plan().getSeats().get(1)));
 		bMia.setComment("Fenster");
 		b.repository.saveEvent(b.event);
-		mia.setPaymentStatus(PaymentStatus.CARD);
+		TestPayments.pay(mia, PaymentStatus.CARD);
 		a.seat(1).setLastName("Tom");
 		a.repository.saveEvent(a.event);
 		a.tick();
@@ -2653,7 +2654,7 @@ class ConflictScenarioTest {
 		assertEquals(1, b.sync.unitState(seat).lost().size(), "B hat Sitz 1 verloren, die Strecke wartet auf A's Liste");
 		assertTrue(b.sync.unitState(miaUnit).current().deleted(), "B's Löschung von _Mia gilt");
 
-		mia.setPaymentStatus(PaymentStatus.CARD);
+		TestPayments.pay(mia, PaymentStatus.CARD);
 		a.repository.saveEvent(a.event);
 		for (int round = 0; round < 3; round++) {
 			clock.advance(ROUND);
@@ -2900,7 +2901,7 @@ class ConflictScenarioTest {
 		b.repository.saveEvent(b.event);
 		localTick(b);
 		if (action.equals("EDIT")) {
-			mia.setPaymentStatus(PaymentStatus.CARD);
+			TestPayments.pay(mia, PaymentStatus.CARD);
 		} else {
 			a.friday().getBookings().remove(mia);
 		}
@@ -3338,7 +3339,7 @@ class ConflictScenarioTest {
 		assertFalse(a.sync.unitState(seat).contentLocked());
 		Booking back = a.seat(0);
 		assertEquals("Müller", back.getLastName());
-		assertEquals(PaymentStatus.CASH, back.getPaymentStatus());
+		assertEquals(List.of(PaymentStatus.CASH), back.getPaymentMethods());
 		assertTrue(back.isTaken(), "der Sitz ist belegt");
 		assertEquals(Set.of(), a.repository.lockedSeatIds(a.event.getId(), a.friday().getId()));
 		assertSettled(a);

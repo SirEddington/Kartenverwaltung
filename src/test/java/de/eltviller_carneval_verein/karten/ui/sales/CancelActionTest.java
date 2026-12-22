@@ -12,6 +12,7 @@ import de.eltviller_carneval_verein.karten.model.Booking;
 import de.eltviller_carneval_verein.karten.model.Event;
 import de.eltviller_carneval_verein.karten.model.Payment;
 import de.eltviller_carneval_verein.karten.model.PaymentStatus;
+import de.eltviller_carneval_verein.karten.model.TestPayments;
 import de.eltviller_carneval_verein.karten.model.Presentation;
 
 /** Texte und Sperre des Menüpunkts "Stornieren" (KARV-121). */
@@ -64,10 +65,9 @@ class CancelActionTest {
 		presentation.changePrice(2000);
 		Booking reserved = seat(1, null, "Müller");
 		Booking paid = seat(2, null, "Meier");
-		paid.setPaymentStatus(PaymentStatus.CASH);
+		TestPayments.pay(paid, PaymentStatus.CASH);
 		Booking collected = seat(3, null, "Schulz");
-		collected.setPaymentStatus(PaymentStatus.CARD);
-		collected.setPaidAmount(2500);
+		TestPayments.pay(collected, PaymentStatus.CARD, 2500, null);
 		collected.setCollected(true);
 		Booking empty = seat(4, null, null);
 
@@ -81,7 +81,7 @@ class CancelActionTest {
 	void paymentHintForASingleBooking() {
 		presentation.changePrice(2000);
 		Booking paid = seat(1, null, "Meier");
-		paid.setPaymentStatus(PaymentStatus.CASH);
+		TestPayments.pay(paid, PaymentStatus.CASH);
 		Booking collectedOnly = seat(2, null, "Schulz");
 		collectedOnly.setCollected(true);
 

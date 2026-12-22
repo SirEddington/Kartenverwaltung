@@ -10,6 +10,7 @@ import de.eltviller_carneval_verein.karten.model.Booking;
 import de.eltviller_carneval_verein.karten.model.Event;
 import de.eltviller_carneval_verein.karten.model.Payment;
 import de.eltviller_carneval_verein.karten.model.PaymentStatus;
+import de.eltviller_carneval_verein.karten.model.TestPayments;
 import de.eltviller_carneval_verein.karten.model.Presentation;
 
 class BookingTotalsTest {
@@ -133,7 +134,7 @@ class BookingTotalsTest {
 		presentation.changePrice(1000);
 		Booking paid = booking(1);
 		paid.setLastName("A");
-		paid.setPaymentStatus(PaymentStatus.CASH);
+		TestPayments.pay(paid, PaymentStatus.CASH);
 		Booking reserved = booking(2);
 		reserved.setLastName("B");
 		reserved.setEffectivePrice(500);
@@ -141,7 +142,7 @@ class BookingTotalsTest {
 		Booking withoutPlace = booking(4);
 		withoutPlace.setUnassigned(true);
 		withoutPlace.setLastName("C");
-		withoutPlace.setPaymentStatus(PaymentStatus.CARD);
+		TestPayments.pay(withoutPlace, PaymentStatus.CARD);
 		withoutPlace.setEffectivePrice(2500);
 
 		BookingTotals totals = BookingTotals.of(presentation.getBookings());
@@ -161,11 +162,10 @@ class BookingTotalsTest {
 		presentation.changePrice(1000);
 		Booking paidLess = booking(1);
 		paidLess.setLastName("A");
-		paidLess.setPaymentStatus(PaymentStatus.CASH);
-		paidLess.setPaidAmount(800);
+		TestPayments.pay(paidLess, PaymentStatus.CASH, 800, null);
 		Booking olderState = booking(2);
 		olderState.setLastName("B");
-		olderState.setPaymentStatus(PaymentStatus.CASH);
+		TestPayments.pay(olderState, PaymentStatus.CASH);
 		booking(3).setLastName("C");
 		List<Booking> bookings = presentation.getBookings();
 
@@ -188,10 +188,10 @@ class BookingTotalsTest {
 	@Test
 	void paidTotalsSplitByPaymentMethod() {
 		presentation.changePrice(1000);
-		booking(1).setPaymentStatus(PaymentStatus.CASH);
-		booking(2).setPaymentStatus(PaymentStatus.CASH);
+		TestPayments.pay(booking(1), PaymentStatus.CASH);
+		TestPayments.pay(booking(2), PaymentStatus.CASH);
 		Booking card = booking(3);
-		card.setPaymentStatus(PaymentStatus.CARD);
+		TestPayments.pay(card, PaymentStatus.CARD);
 		card.setEffectivePrice(1500);
 		booking(4);
 		List<Booking> bookings = presentation.getBookings();
