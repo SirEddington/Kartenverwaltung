@@ -31,7 +31,7 @@ import de.eltviller_carneval_verein.karten.store.VersionMarks;
  * hereingeholt, entscheidet die Umzugsspur je Buchung ({@link #moves}, KARV-93: {@link BookingTrail},
  * {@link BookingFate}). Das steht vor "Gleich": Zwei inhaltlich gleiche Fassungen können eine Buchung an verschiedene
  * Ziele geschickt haben.</li>
- * <li>Gleich ({@link PolicyRules#equal}).</li>
+ * <li>Gleich ({@link #equal}).</li>
  * <li>Löschung gegen Änderung: Trägt "Meine" nicht die Buchung der Basis, gilt sie ({@link #saleOnCancelledSeat}). Sonst
  * gewinnt die Löschung ({@link PolicyRules#deleteWins}), aber nur gegen dieselbe Buchung
  * ({@link #cancelledAnotherBooking}).</li>
@@ -73,7 +73,7 @@ public final class BookingPolicy implements ConflictPolicy {
 	private static Resolution decide(ConflictInput input) {
 		Resolution resolution = moves(input);
 		if (resolution == null) {
-			resolution = PolicyRules.equal(input);
+			resolution = equal(input);
 		}
 		if (resolution == null) {
 			resolution = saleOnCancelledSeat(input);
@@ -291,18 +291,32 @@ public final class BookingPolicy implements ConflictPolicy {
 	}
 
 	/**
+	 * "Gleich" ({@link PolicyRules#equal}), ohne die {@linkplain #removedPayments entfernten Zahlungen}: Gleicht "Meine" einer
+	 * abgesenkten Basis, kann sie trotzdem eine Zahlung entfernt haben, die erst nach dieser Basis dazukam (KARV-199).
+	 */
+	private static Resolution equal(ConflictInput input) {
+		Resolution equal = PolicyRules.equal(input);
+		if (equal == null || equal.deleted()) {
+			return equal;
+		}
+		return new Resolution(FieldMerge.withoutPayments(equal.payload(), removedPayments(input)), false, List.of(), null);
+	}
+
+	/**
 	 * Der Dreiwegevergleich von Regel 4. Baut die Absicht einer Seite auf einer Auflösung auf (KARV-98, Spec Abschnitt 1b),
 	 * rechnet er gegen deren Inhalt; sonst gälte eine Änderung, die die Seite schon vor der Auflösung machte und danach
 	 * weiterführte, als Konflikt gegen sich selbst, und das Ergebnis hinge davon ab, wer auflöst. Die andere Seite gilt dann
 	 * in einer Feldgruppe nur als geändert, wenn sie sich von ihrer Basis und von der Auflösung unterscheidet: Was ihr fehlt,
 	 * weil sie älter ist als die Auflösung, hat sie nicht zurückgesetzt. Bauen beide auf verschiedenen Auflösungen auf,
 	 * oder keine, bleibt es beim Vergleich gegen die Basis der Eingabe. Das gilt auch für die Zahlungen, wenn beide Seiten
-	 * noch die Buchung der Basis tragen, die Auflösung aber eine andere ({@link #withPaymentsOfBase}).
+	 * noch die Buchung der Basis tragen, die Auflösung aber eine andere ({@link #withPaymentsOfBase}). Vorher entfallen auf
+	 * beiden Seiten die Zahlungen, die ein Nutzer nach dem gemeinsamen Stand entfernt hat ({@link #removedPayments}).
 	 */
 	private static FieldMerge.Result ruleFour(ConflictInput input) {
 		ObjectNode base = PolicyRules.basePayload(input);
-		ObjectNode mine = input.mine().payload();
-		ObjectNode theirs = input.theirs().payload();
+		Set<String> removed = removedPayments(input);
+		ObjectNode mine = FieldMerge.withoutPayments(input.mine().payload(), removed);
+		ObjectNode theirs = FieldMerge.withoutPayments(input.theirs().payload(), removed);
 		String bookingId = idOf(input.base());
 		if (bookingId == null || input.trail().isEmpty()) {
 			return mergeBooking(base, mine, theirs);
@@ -323,6 +337,81 @@ public final class BookingPolicy implements ConflictPolicy {
 			theirs = unchangedTaken(theirs, base, resolved);
 		}
 		return mergeBooking(resolved, mine, theirs);
+	}
+
+	/**
+	 * Die Zahlungen, die eine Seite entfernt hat, obwohl der Vergleich gegen die Basis sie für neu hält (KARV-199). Verliert
+	 * eine Auflösung, senkt der Speicher die Basis unter die Änderungen, die sie zusammengeführt hat (KARV-98): Eine Zahlung
+	 * daraus fehlt der Basis und käme von der Seite, die sie noch trägt, ohne Vermerk zurück. Der jüngste gemeinsame Stand
+	 * beider Seiten ist aber das Glied der Kette, auf dem die Strecke aufbaut. Eine Zahlung dieses Glieds gilt nur als
+	 * entfernt, wenn alles davon stimmt; sonst bleibt sie, denn eine Zahlung zu viel ist sichtbar, eine fehlende nicht:
+	 * <ul>
+	 * <li>Eine Seite trägt sie nicht mehr, und die andere hat sie seit dem Glied in jeder Version unverändert.</li>
+	 * <li>Auf beiden Seiten baut jede Version auf der davor auf und trägt dieselbe Buchung. Dazwischen liegt also kein
+	 * Storno, kein Umzug und keine beschädigte Version.</li>
+	 * <li>Eine Nutzer-Version hat sie ihrem Vorgänger weggenommen ({@link #userEdits}). Dass sie nur einer Auflösung fehlt,
+	 * genügt nicht.</li>
+	 * </ul>
+	 * Beginnt die Strecke mit einer Nutzer-Version, ist das Glied die Basis selbst und steht nicht in der Kette seit ihr:
+	 * Dann ist das Ergebnis leer.
+	 */
+	private static Set<String> removedPayments(ConflictInput input) {
+		VersionId sharedId = input.stretch().get(0).firstParent();
+		List<Version> chain = input.chainSinceBase();
+		int shared = 0;
+		while (shared < chain.size() && !chain.get(shared).id().equals(sharedId)) {
+			shared++;
+		}
+		if (shared == chain.size()) {
+			return Set.of();
+		}
+		List<Version> foreign = chain.subList(shared, chain.size());
+		List<Version> own = new ArrayList<>(List.of(chain.get(shared)));
+		own.addAll(input.stretch());
+		String bookingId = idOf(chain.get(shared));
+		if (bookingId == null || !unbroken(own, bookingId) || !unbroken(foreign, bookingId)) {
+			return Set.of();
+		}
+		return FieldMerge.removedPayments(PolicyRules.basePayload(input), payloads(own), payloads(foreign),
+				userEdits(input, bookingId));
+	}
+
+	/** Ob jede Version auf der davor aufbaut und alle diese Buchung tragen, keine davon inhaltlich zu neu. */
+	private static boolean unbroken(List<Version> versions, String bookingId) {
+		for (int i = 0; i < versions.size(); i++) {
+			if (versions.get(i).newerContent() || !bookingId.equals(idOf(versions.get(i)))
+					|| i > 0 && !versions.get(i - 1).id().equals(versions.get(i).firstParent())) {
+				return false;
+			}
+		}
+		return true;
+	}
+
+	private static List<ObjectNode> payloads(List<Version> versions) {
+		return versions.stream().map(Version::payload).toList();
+	}
+
+	/**
+	 * Was Nutzer an dieser Buchung in dieser Einheit geändert haben: je Nutzer-Version der Inhalt ihres Vorgängers und ihr
+	 * eigener. Auch Versionen neben der Kette zählen: Die Entfernung kann in einer Auflösung aufgegangen sein. Ein Vorgänger,
+	 * den die Eingabe nicht enthält (eine Auflösung neben Kette und Strecke), belegt nichts.
+	 */
+	private static List<FieldMerge.Edit> userEdits(ConflictInput input, String bookingId) {
+		Map<VersionId, Version> known = new LinkedHashMap<>();
+		input.chainSinceBase().forEach(version -> known.put(version.id(), version));
+		input.stretch().forEach(version -> known.put(version.id(), version));
+		TrailUnit here = input.trail().get(input.unit());
+		if (here != null) {
+			here.versions().forEach(version -> known.put(version.id(), version));
+		}
+		List<FieldMerge.Edit> edits = new ArrayList<>();
+		for (Version version : known.values()) {
+			Version parent = version.firstParent() == null ? null : known.get(version.firstParent());
+			if (!version.marks().resolution() && bookingId.equals(idOf(version)) && bookingId.equals(idOf(parent))) {
+				edits.add(new FieldMerge.Edit(parent.payload(), version.payload()));
+			}
+		}
+		return edits;
 	}
 
 	/**

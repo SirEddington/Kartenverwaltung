@@ -1008,9 +1008,23 @@ revenue stay the same.
 `requires`; `"v1"` as a payment id for converted payments only, new payments get a UUID. The codes `SEA-013` and
 `INP-004` are reserved and not issued.
 
-**Known limit:** If both workstations add a payment to the same booking at nearly the same time, one of them merges the
-two, and the other removes its own payment before it has seen that merge, the removed payment can come back without a
-conflict note. The booking then shows "X zu erstatten" if the sum exceeds the price.
+**A removed payment stays removed when a merge loses.** Workstation B adds a payment while A changes the same booking; A
+merges the two, and B removes the payment before it has seen that merge. The merge then loses, and its base is lowered
+to the state before both changes (KARV-98), against which the payment looks like a new one of A. `BookingPolicy`
+therefore also looks at the version of the valid chain the lost merge was built on, which both sides know. A payment in
+that version counts as removed if one side no longer has it, the other side has carried it unchanged since, and a
+version written by a user, not by a merge, took it out. It does not matter which side removed it. When in doubt the
+payment stays (booking cancelled and restored in between, a damaged version in between, a removal that cannot be traced
+to a user), because a payment too many is visible and a missing one is not.
+
+**Known limits** of a merge that loses in this way:
+- A removed payment with the id `"v1"` can come back without a conflict note. The id is not unique to one entry: two
+  workstations may have recorded different payments under it.
+- If one side removes the payment and the other changes it after the merge that lost, the changed payment stays, without
+  a note about the removal.
+- The other fields of a booking have the same weakness since KARV-98: a value that one workstation sets and takes back,
+  for example "Abgeholt" or a comment, can come back without a note. Only payments are covered, because they change the
+  expected cash.
 
 ## OpenPDF 1.3.x
 

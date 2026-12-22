@@ -1893,6 +1893,222 @@ class BookingPolicyTest {
 		assertNull(resolution.note());
 	}
 
+	// Entfernte Zahlung gegen eine verlorene Auflösung mit abgesenkter Basis -->
+
+	/**
+	 * Eine verlorene Auflösung mit abgesenkter Basis: Basis ohne Zahlung, die andere Seite trägt {@code seen} ein
+	 * ({@code known}), dieser Rechner änderte zur gleichen Zeit die E-Mail und führte beides zusammen ({@code merged}).
+	 */
+	private static final class LostMerge {
+		final TrailFixture world = new TrailFixture();
+		final Version base = world.claim(S1, world.version(THIRD, null, TrailFixture.booking("b", "s1")));
+		final Version known;
+		final Version email;
+		final Version merged;
+
+		LostMerge(Payment seen) {
+			known = world.claim(S1, world.version(OTHER, base, with(seen)));
+			email = world.beside(S1, world.version(OWN, base, withEmail()));
+			merged = world.merge(OWN, "save-r", List.of(known, email), withEmail(seen));
+		}
+
+		static ObjectNode with(Payment... payments) {
+			return TrailFixture.booking("b", "s1", payments(payments));
+		}
+
+		static ObjectNode withEmail(Payment... payments) {
+			return TrailFixture.booking("b", "s1", both(payments(payments), b -> b.setEMail("neu@example.org")));
+		}
+
+		/** Löst die Strecke aus der Auflösung und diesen eigenen Versionen darauf gegen die Kette auf. */
+		Resolution resolve(Version... onTop) {
+			return POLICY.resolve(world.input(S1, base, Stream.concat(Stream.of(merged), Stream.of(onTop)).toList()));
+		}
+	}
+
+	/** Die Auflösung kannte die Zahlung aus der Kette, die Kette hat sie danach entfernt: Sie bleibt entfernt. */
+	@Test
+	void paymentRemovedAfterTheLostResolutionSawItStaysRemoved() {
+		LostMerge at = new LostMerge(THEIRS_ADDED);
+		at.world.claim(S1, at.world.version(OTHER, at.known, LostMerge.with()));
+
+		Resolution resolution = at.resolve();
+
+		assertEquals(written(LostMerge.withEmail()), resolution.payload());
+		assertNull(resolution.note());
+	}
+
+	/**
+	 * Nicht dieselbe Zahlung: Die Kennung {@code v1} hat jede umgewandelte Zahlung, auch eine zweite, die ein anderer Rechner
+	 * eintrug. Sie bleibt sichtbar.
+	 */
+	@Test
+	void removedConvertedPaymentIsNotDropped() {
+		LostMerge at = new LostMerge(V1);
+		at.world.claim(S1, at.world.version(OTHER, at.known, LostMerge.with()));
+
+		assertEquals(List.of("v1"), paymentIds(at.resolve().payload()));
+	}
+
+	/** Dieser Rechner hat die Zahlung nach der Auflösung geändert, entfernt und wieder eingetragen: Sie bleibt. */
+	@Test
+	void paymentTouchedAgainOnTheLostResolutionIsNotDropped() {
+		LostMerge at = new LostMerge(THEIRS_ADDED);
+		at.world.claim(S1, at.world.version(OTHER, at.known, LostMerge.with()));
+		Version without = at.world.beside(S1, at.world.version(OWN, at.merged, LostMerge.withEmail()));
+		Version again = at.world.beside(S1, at.world.version(OWN, without, LostMerge.withEmail(THEIRS_ADDED)));
+
+		assertEquals(List.of("a1"), paymentIds(at.resolve(without, again).payload()));
+	}
+
+	/**
+	 * Die Kette hat die Buchung storniert und in einer Fassung ohne die Zahlung wiederhergestellt: Dass jemand die Zahlung
+	 * entfernte, ist nicht gesagt. Sie bleibt.
+	 */
+	@Test
+	void paymentMissingInARestoredBookingIsNotDropped() {
+		LostMerge at = new LostMerge(THEIRS_ADDED);
+		Version cancelled = at.world.claim(S1, at.world.version(THIRD, at.known, null));
+		at.world.claim(S1, at.world.version(OTHER, cancelled, LostMerge.with()));
+
+		Resolution resolution = POLICY.resolve(new ConflictInput(S1, at.base, at.merged,
+				at.world.chain(S1).get(3), at.world.chain(S1).subList(1, 4), OWN, Map.of(), List.of(at.merged), null));
+
+		assertEquals(List.of("a1"), paymentIds(resolution.payload()));
+	}
+
+	/**
+	 * Zwischen zwei Gliedern fehlt ein beschädigtes: Was es enthielt, ist nicht bekannt. Die Zahlung bleibt, auch wenn ein
+	 * Dritter sie neben der Kette entfernt hat.
+	 */
+	@Test
+	void paymentMissingAfterADamagedLinkIsNotDropped() {
+		LostMerge at = new LostMerge(THEIRS_ADDED);
+		at.world.beside(S1, at.world.version(THIRD, at.known, LostMerge.with()));
+		Version damaged = at.world.version(OTHER, at.known, LostMerge.with());
+		at.world.claim(S1, at.world.version(OTHER, damaged, LostMerge.with()));
+
+		assertEquals(List.of("a1"), paymentIds(at.resolve().payload()));
+	}
+
+	/** "Deren" stammt von einem neueren Programm: Ihr Inhalt bleibt, wie er ist, auch die hier entfernte Zahlung. */
+	@Test
+	void paymentInNewerContentIsNotDropped() {
+		LostMerge at = new LostMerge(THEIRS_ADDED);
+		at.world.claim(S1, at.world.version(OTHER, at.known, LostMerge.with(THEIRS_ADDED)).withNewerContent(true));
+		Version without = at.world.beside(S1, at.world.version(OWN, at.merged, LostMerge.with()));
+
+		assertEquals(List.of("a1"), paymentIds(at.resolve(without).payload()));
+	}
+
+	/** Die Basis kennt die Zahlung mit einem anderen Betrag: Es bleibt beim Dreiwegevergleich, entfernt mit Vermerk. */
+	@Test
+	void removedPaymentOfTheBaseIsStillNoted() {
+		TrailFixture world = new TrailFixture();
+		Payment changed = THEIRS_ADDED.with(THEIRS_ADDED.getMethod(), 777, THEIRS_ADDED.getDate());
+		Version base = world.claim(S1, world.version(THIRD, null, LostMerge.with(THEIRS_ADDED)));
+		Version known = world.claim(S1, world.version(OTHER, base, LostMerge.with(changed)));
+		Version email = world.beside(S1, world.version(OWN, base, LostMerge.withEmail(THEIRS_ADDED)));
+		Version merged = world.merge(OWN, "save-r", List.of(known, email), LostMerge.withEmail(changed));
+		world.claim(S1, world.version(OTHER, known, LostMerge.with()));
+
+		Resolution resolution = POLICY.resolve(world.input(S1, base, List.of(merged)));
+
+		assertEquals(written(LostMerge.withEmail()), resolution.payload());
+		assertEquals(List.of("payment:a1"), resolution.note().fields().stream().map(f -> f.group()).toList());
+	}
+
+	/** Eine eigene Zahlung, die kein Glied der Kette je trug, bleibt, auch wenn eine andere der Kette entfällt. */
+	@Test
+	void paymentUnknownToTheChainIsNotDropped() {
+		LostMerge at = new LostMerge(THEIRS_ADDED);
+		at.world.claim(S1, at.world.version(OTHER, at.known, LostMerge.with()));
+		Version added = at.world.beside(S1,
+				at.world.version(OWN, at.merged, LostMerge.withEmail(THEIRS_ADDED, MINE_ADDED)));
+
+		Resolution resolution = at.resolve(added);
+
+		assertEquals(List.of("m1"), paymentIds(resolution.payload()));
+		assertNull(resolution.note());
+	}
+
+	/** Der umgekehrte Fall: Dieser Rechner entfernt die Zahlung auf seiner Auflösung, die Kette ändert etwas anderes. */
+	@Test
+	void paymentRemovedOnTheLostResolutionStaysRemoved() {
+		LostMerge at = new LostMerge(THEIRS_ADDED);
+		at.world.claim(S1, at.world.version(OTHER, at.known, LostMerge.with(THEIRS_ADDED)));
+		Version without = at.world.beside(S1, at.world.version(OWN, at.merged, LostMerge.withEmail()));
+
+		Resolution resolution = at.resolve(without);
+
+		assertEquals(written(LostMerge.withEmail()), resolution.payload());
+		assertNull(resolution.note());
+	}
+
+	/** Dieser Rechner nimmt auch seine andere Änderung zurück: "Meine" gleicht der Basis, die Entfernung gilt trotzdem. */
+	@Test
+	void paymentRemovedOnTheLostResolutionStaysRemovedWhenMineEqualsTheBase() {
+		LostMerge at = new LostMerge(THEIRS_ADDED);
+		ObjectNode comment = TrailFixture.booking("b", "s1", both(payments(THEIRS_ADDED), b -> b.setComment("Fenster")));
+		at.world.claim(S1, at.world.version(OTHER, at.known, comment));
+		Version without = at.world.beside(S1, at.world.version(OWN, at.merged, LostMerge.with()));
+
+		Resolution resolution = at.resolve(without);
+
+		assertEquals(written(TrailFixture.booking("b", "s1", b -> b.setComment("Fenster"))), resolution.payload());
+		assertNull(resolution.note());
+	}
+
+	/**
+	 * Eine eigene Zahlung steht in der Kette und in der Auflösung des anderen Rechners; dieser entfernte sie, bevor er die
+	 * kannte, und seine Auflösung dagegen verlor. Die Entfernung steht neben Kette und Strecke, sie gilt trotzdem.
+	 */
+	@Test
+	void paymentRemovedBeforeTheLostResolutionStaysRemoved() {
+		TrailFixture world = new TrailFixture();
+		Version base = world.claim(S1, world.version(THIRD, null, TrailFixture.booking("b", "s1")));
+		Version added = world.claim(S1, world.version(OWN, base, LostMerge.with(MINE_ADDED)));
+		Version email = world.beside(S1, world.version(OTHER, base, LostMerge.withEmail()));
+		Version removed = world.beside(S1, world.version(OWN, added, LostMerge.with()));
+		Version foreign = world.claim(S1, world.merge(OTHER, "save-f", List.of(added, email), LostMerge.withEmail(MINE_ADDED)));
+		Version lost = world.merge(OWN, "save-r", List.of(foreign, removed), LostMerge.withEmail());
+		world.claim(S1, world.version(OTHER, foreign, LostMerge.withEmail(MINE_ADDED, THEIRS_ADDED)));
+
+		Resolution resolution = POLICY.resolve(world.input(S1, base, List.of(lost)));
+
+		assertEquals(List.of("a1"), paymentIds(resolution.payload()));
+		assertNull(resolution.note());
+	}
+
+	/** Die Kette hat die Zahlung geändert, während dieser Rechner sie entfernte: Sie bleibt mit dem neuen Betrag. */
+	@Test
+	void paymentChangedByTheChainIsNotDropped() {
+		LostMerge at = new LostMerge(THEIRS_ADDED);
+		Payment changed = THEIRS_ADDED.with(THEIRS_ADDED.getMethod(), 777, THEIRS_ADDED.getDate());
+		at.world.claim(S1, at.world.version(OTHER, at.known, LostMerge.with(changed)));
+		Version without = at.world.beside(S1, at.world.version(OWN, at.merged, LostMerge.withEmail()));
+
+		assertEquals(written(LostMerge.withEmail(changed)), at.resolve(without).payload());
+	}
+
+	/** Die Zahlung fehlt nur in einer Auflösung, kein Nutzer hat sie entfernt: Sie bleibt, gleich auf welcher Seite. */
+	@ParameterizedTest
+	@ValueSource(booleans = { true, false })
+	void paymentMissingWithoutAUserRemovingItIsNotDropped(boolean missingInTheChain) {
+		LostMerge at = new LostMerge(THEIRS_ADDED);
+		if (missingInTheChain) {
+			Version other = at.world.beside(S1, at.world.version(THIRD, at.base, LostMerge.with()));
+			at.world.claim(S1, at.world.merge(OTHER, "save-f", List.of(at.known, other), LostMerge.with()));
+			assertEquals(List.of("a1"), paymentIds(at.resolve().payload()));
+			return;
+		}
+		at.world.claim(S1, at.world.version(OTHER, at.known, LostMerge.with(THEIRS_ADDED)));
+		Version lost = at.world.merge(OWN, "save-l", List.of(at.known, at.email), LostMerge.withEmail());
+		assertEquals(List.of("a1"), paymentIds(POLICY.resolve(at.world.input(S1, at.base, List.of(lost))).payload()));
+	}
+
+	// <-- Entfernte Zahlung gegen eine verlorene Auflösung mit abgesenkter Basis
+
 	/** Die Gegenseite einer strittigen Zahlung ist nicht, wer die gleiche v1 an einer anderen Buchung des Sitzes hatte. */
 	@Test
 	void counterpartOfAPaymentIsNotAnotherBookingOfTheSeat() {
