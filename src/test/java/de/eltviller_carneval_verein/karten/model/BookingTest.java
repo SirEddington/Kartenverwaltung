@@ -744,5 +744,16 @@ class BookingTest {
 		assertEquals(SeatStatus.SOLD, copy.getStatus());
 		assertEquals(List.of(booking), booking.getParent().getBookings());
 	}
+	/** {@code hasPayments} ist abgeleitet und steht nicht in der Datei. */
+	@Test
+	void hasPaymentsFollowsTheListAndIsNotStored() {
+		Booking booking = atStandardPrice();
+		assertFalse(booking.hasPayments());
+
+		booking.setPayments(List.of(payment(PaymentStatus.CASH, 500, DAY)));
+
+		assertTrue(booking.hasPayments());
+		assertFalse(JsonMapperFactory.create().valueToTree(booking).has("hasPayments"));
+	}
 	// <-- Zahlungen
 }

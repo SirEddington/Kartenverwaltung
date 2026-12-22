@@ -58,10 +58,14 @@ public final class BookingValidator {
 	 * Die Daten der Verkaufsaktionen: ein Datum ohne Aktion und eine Aktion ohne Datum (beides Warnungen; fehlt die
 	 * Aktion und das Datum, ist alles in Ordnung), ein Datum in der Zukunft und die Reihenfolge Reservierung,
 	 * Bezahlung, Abholung (nur für Paare, bei denen beide Daten da sind).
+	 * <p>
+	 * Vorläufig (KARV-199): Die Prüfungen der Zahlung (hier, {@link #validatePaidAmount} und
+	 * {@link #validatePaidWithoutName}) gelten jeder Buchung mit Zahlungen, auch einer teilweise bezahlten; eine Freikarte
+	 * hat keine Zahlung und damit kein Bezahldatum.
 	 */
 	private void validateDates() {
 		checkDate(booking.getReservationDate(), booking.isReserved(), SeatIssue.RESERVATION_DATE_WITHOUT_ACTION, SeatIssue.RESERVATION_DATE_MISSING);
-		checkDate(booking.getPaymentDate(), hasPayments(), SeatIssue.PAYMENT_DATE_WITHOUT_ACTION, SeatIssue.PAYMENT_DATE_MISSING);
+		checkDate(booking.getPaymentDate(), booking.hasPayments(), SeatIssue.PAYMENT_DATE_WITHOUT_ACTION, SeatIssue.PAYMENT_DATE_MISSING);
 		checkDate(booking.getCollectionDate(), booking.isCollected(), SeatIssue.COLLECTION_DATE_WITHOUT_ACTION, SeatIssue.COLLECTION_DATE_MISSING);
 
 		checkFuture(RESERVATION_DATE, booking.getReservationDate());
@@ -133,7 +137,7 @@ public final class BookingValidator {
 	private void validatePaidAmount() {
 		Integer paid = booking.getPaidAmount();
 		int price = booking.getEffectivePrice();
-		if (hasPayments() && paid != null && paid != price) {
+		if (booking.hasPayments() && paid != null && paid != price) {
 			result.add(SeatIssue.PAID_AMOUNT_DIFFERS.toIssue(EntityLabels.booking(booking), MoneyFormat.formatCents(paid),
 					MoneyFormat.formatCents(price)));
 		}
@@ -145,17 +149,9 @@ public final class BookingValidator {
 	 */
 	private void validatePaidWithoutName() {
 		String lastName = booking.getLastName();
-		if (hasPayments() && (lastName == null || lastName.isBlank())) {
+		if (booking.hasPayments() && (lastName == null || lastName.isBlank())) {
 			result.add(SeatIssue.PAID_WITHOUT_NAME.toIssue(EntityLabels.booking(booking)));
 		}
-	}
-
-	/**
-	 * Vorläufig (KARV-199): Die Prüfungen der Zahlung gelten jeder Buchung mit Zahlungen, auch einer teilweise bezahlten;
-	 * eine Freikarte hat keine Zahlung und damit kein Bezahldatum.
-	 */
-	private boolean hasPayments() {
-		return !booking.getPayments().isEmpty();
 	}
 
 	private void validateAssigned() {

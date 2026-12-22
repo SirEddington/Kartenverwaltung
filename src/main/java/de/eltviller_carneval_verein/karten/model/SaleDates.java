@@ -41,7 +41,7 @@ public final class SaleDates {
 		// "bezahlt" heißt hier vorläufig "hat Zahlungen" (KARV-199): Sonst leerte die Regel für offene Buchungen den Betrag
 		// einer Teilzahlung
 		boolean wasReserved = booking.isReserved();
-		boolean wasPaid = hasPayments(booking);
+		boolean wasPaid = booking.hasPayments();
 		boolean wasCollected = booking.isCollected();
 		LocalDate reservationDate = booking.getReservationDate();
 		LocalDate paymentDate = booking.getPaymentDate();
@@ -51,7 +51,7 @@ public final class SaleDates {
 
 		edit.accept(booking);
 
-		boolean paid = hasPayments(booking);
+		boolean paid = booking.hasPayments();
 		// ohne Zahlung gibt es keinen Betrag mehr, der zu leeren wäre
 		if (paid && Objects.equals(paidAmount, booking.getPaidAmount())) { // die Änderung hat den Betrag nicht selbst gesetzt
 			if (!wasPaid) {
@@ -70,9 +70,5 @@ public final class SaleDates {
 		if (!wasCollected && booking.isCollected() && Objects.equals(collectionDate, booking.getCollectionDate())) {
 			booking.setCollectionDate(today);
 		}
-	}
-
-	private static boolean hasPayments(Booking booking) {
-		return !booking.getPayments().isEmpty();
 	}
 }

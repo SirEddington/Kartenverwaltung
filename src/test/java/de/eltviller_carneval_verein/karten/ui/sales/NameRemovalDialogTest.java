@@ -41,7 +41,7 @@ class NameRemovalDialogTest {
 		booking.setCollected(true);
 
 		assertEquals("Der Name ist gelöscht, aber andere Daten bleiben (Zahlung, abgeholt). Buchung stornieren?\n"
-				+ "Die Buchung ist bezahlt (20,00 €) und abgeholt – an die Rückzahlung denken.",
+				+ "Die Buchung hat Zahlungen (20,00 €) und ist abgeholt – an die Rückzahlung denken.",
 				NameRemovalDialog.message(List.of(booking)));
 	}
 

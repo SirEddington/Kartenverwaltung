@@ -286,6 +286,16 @@ public class Booking {
 	}
 
 	// Zahlungen, abgeleitet (KARV-199) -->
+	/** Ob die Buchung mindestens eine Zahlung hat, auch eine Teilzahlung oder Erstattung. */
+	public boolean hasPayments() {
+		return !payments.isEmpty();
+	}
+
+	/** Der Betrag, mit dem diese Zahlung an dieser Buchung rechnet: ihr eigener, ohne Betrag (aus v1.1) der geltende Preis. */
+	public int amountCents(Payment payment) {
+		return payment.getAmount() != null ? payment.getAmount() : getEffectivePrice();
+	}
+
 	/**
 	 * Gezahlt: die Summe der Beträge aller Zahlungen, eine Zahlung ohne Betrag (aus v1.1) mit dem geltenden Preis; 0 ohne
 	 * Zahlung. Hängt über den Preis von der Vorstellung ab.
@@ -294,7 +304,7 @@ public class Booking {
 	public int getPaidCents() {
 		int paid = 0;
 		for (Payment payment : payments) {
-			paid += payment.getAmount() != null ? payment.getAmount() : getEffectivePrice();
+			paid += amountCents(payment);
 		}
 		return paid;
 	}
@@ -333,9 +343,6 @@ public class Booking {
 	// <-- Zahlungen, abgeleitet
 
 	// Übergangshüllen für die alten Zahlfelder (KARV-199), nur bis zur Umstellung der Oberfläche und der Tests -->
-	/** Kennung der Zahlung, die {@link #setPaymentStatus} anlegt; dieselbe wie {@code repository.BookingPayments.V1_ID}. */
-	private static final String OLD_STYLE_PAYMENT_ID = "v1";
-
 	/** {@link PaymentStatus#NONE} ohne Zahlung, sonst die Art der ersten Zahlung. */
 	@JsonIgnore
 	@Deprecated(forRemoval = true)
@@ -352,7 +359,7 @@ public class Booking {
 
 	/**
 	 * {@link PaymentStatus#NONE} (auch {@code null}) entfernt alle Zahlungen. Sonst bekommt die erste Zahlung die Art;
-	 * ohne Zahlung entsteht eine neue ohne Betrag und Datum mit der Kennung {@value #OLD_STYLE_PAYMENT_ID}, wie bei der
+	 * ohne Zahlung entsteht eine neue ohne Betrag und Datum mit der Kennung {@value Payment#V1_ID}, wie bei der
 	 * Umwandlung alter Buchungen: Sie steht für das alte Feld, und zwei Rechner, die dieselbe Buchung so bezahlen, haben
 	 * dieselbe Zahlung.
 	 */
@@ -362,7 +369,7 @@ public class Booking {
 		if (paymentStatus == null || paymentStatus == PaymentStatus.NONE) {
 			setPayments(List.of());
 		} else if (payments.isEmpty()) {
-			setPayments(List.of(new Payment(OLD_STYLE_PAYMENT_ID, paymentStatus, null, null)));
+			setPayments(List.of(new Payment(Payment.V1_ID, paymentStatus, null, null)));
 		} else {
 			Payment first = payments.get(0);
 			replaceFirstPayment(first.with(paymentStatus, first.getAmount(), first.getDate()));

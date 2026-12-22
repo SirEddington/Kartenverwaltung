@@ -12,9 +12,12 @@ import java.util.UUID;
 
 import org.junit.jupiter.api.Test;
 
+import de.eltviller_carneval_verein.karten.model.Booking;
 import de.eltviller_carneval_verein.karten.model.CashRegister;
 import de.eltviller_carneval_verein.karten.model.CashRegisters;
 import de.eltviller_carneval_verein.karten.model.Event;
+import de.eltviller_carneval_verein.karten.model.Payment;
+import de.eltviller_carneval_verein.karten.model.PaymentStatus;
 import de.eltviller_carneval_verein.karten.model.Presentation;
 import de.eltviller_carneval_verein.karten.repository.LockedCashRegister;
 import de.eltviller_carneval_verein.karten.repository.StoreEventRepository;
@@ -43,6 +46,25 @@ class CashFiguresTest {
 
 	private static Map<String, LockedCashRegister> locked(String id, Status status, boolean readable) {
 		return Map.of(id, new LockedCashRegister(id, status, readable));
+	}
+
+	private static Booking paid(Presentation presentation, Payment... payments) {
+		Booking booking = presentation.addBooking();
+		booking.setPayments(List.of(payments));
+		return booking;
+	}
+
+	/** „Gesamt“ zählt eine geteilt bezahlte Buchung einmal, das Soll bleibt die Summe der Zeilen (KARV-199). */
+	@Test
+	void totalCountsEachBookingOnce() {
+		paid(first, new Payment(null, PaymentStatus.CARD, 1500, null), new Payment(null, PaymentStatus.CASH, 300, null));
+		paid(first, new Payment(null, PaymentStatus.CASH, -200, null));
+		paid(second, new Payment(null, PaymentStatus.TRANSFER, 1000, null), new Payment(null, PaymentStatus.CASH, 800, null));
+
+		CashFigures.Soll soll = CashFigures.soll(List.of(first, second));
+
+		assertEquals(new CashFigures.Soll(900, 2, 1500, 1, 1000, 1, 2), soll);
+		assertEquals(3400, soll.totalCents());
 	}
 
 	@Test

@@ -6,7 +6,6 @@ import java.util.List;
 import de.eltviller_carneval_verein.karten.model.Booking;
 import de.eltviller_carneval_verein.karten.model.BookingCancellation;
 import de.eltviller_carneval_verein.karten.ui.ConfirmDialog;
-import de.eltviller_carneval_verein.karten.util.BookingTotals;
 import de.eltviller_carneval_verein.karten.util.MoneyFormat;
 import de.eltviller_carneval_verein.karten.validation.EntityLabels;
 import javafx.scene.control.MenuItem;
@@ -71,29 +70,29 @@ final class CancelAction {
 	}
 
 	/**
-	 * Der Hinweis auf bezahlte und abgeholte Buchungen, etwa "Davon 2 bezahlt (zusammen 45,00 €) und 1 abgeholt – an die
-	 * Rückzahlung denken."; leer, wenn keine bezahlt oder abgeholt ist. Auch für die Rückfrage beim Löschen des Namens.
+	 * Der Hinweis auf Buchungen mit Zahlungen und abgeholte Buchungen, etwa "Davon 2 mit Zahlungen (zusammen 45,00 €) und
+	 * 1 abgeholt – an die Rückzahlung denken."; leer, wenn keine eine Zahlung hat oder abgeholt ist. Es zählt jede Zahlung,
+	 * auch eine Teilzahlung, denn der Storno löscht sie; eine Freikarte hat keine. Auch für die Rückfrage beim Löschen des
+	 * Namens.
 	 */
 	static String paymentHint(List<Booking> bookings) {
 		List<Booking> withData = withData(bookings);
-		BookingTotals totals = BookingTotals.of(withData);
-		// "bezahlt" heißt hier vorläufig "hat Zahlungen" (KARV-199), auch bei Teilzahlung; keine Freikarte
-		long paid = withData.stream().filter(booking -> !booking.getPayments().isEmpty()).count();
+		List<Booking> withPayments = withData.stream().filter(Booking::hasPayments).toList();
 		long collected = withData.stream().filter(Booking::isCollected).count();
 		boolean single = withData.size() == 1;
 		List<String> parts = new ArrayList<>();
-		if (paid > 0) {
-			String amount = MoneyFormat.formatCents(totals.revenueCents());
-			parts.add(single ? "bezahlt (" + amount + ")" : paid + " bezahlt (zusammen " + amount + ")");
+		if (!withPayments.isEmpty()) {
+			String amount = MoneyFormat.formatCents(withPayments.stream().mapToLong(Booking::getPaidCents).sum());
+			parts.add(single ? "hat Zahlungen (" + amount + ")" : withPayments.size() + " mit Zahlungen (zusammen " + amount + ")");
 		}
 		if (collected > 0) {
-			parts.add(single ? "abgeholt" : collected + " abgeholt");
+			parts.add(single ? "ist abgeholt" : collected + " abgeholt");
 		}
 		if (parts.isEmpty()) {
 			return "";
 		}
-		return (single ? "Die Buchung ist " : "Davon ") + String.join(" und ", parts)
-				+ (paid > 0 ? " – an die Rückzahlung denken." : ".");
+		return (single ? "Die Buchung " : "Davon ") + String.join(" und ", parts)
+				+ (withPayments.isEmpty() ? "." : " – an die Rückzahlung denken.");
 	}
 
 	private static List<Booking> withData(List<Booking> bookings) {

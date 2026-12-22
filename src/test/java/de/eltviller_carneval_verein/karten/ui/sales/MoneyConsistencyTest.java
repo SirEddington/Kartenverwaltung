@@ -15,6 +15,7 @@ import org.junit.jupiter.api.Test;
 
 import de.eltviller_carneval_verein.karten.model.Booking;
 import de.eltviller_carneval_verein.karten.model.Event;
+import de.eltviller_carneval_verein.karten.model.Payment;
 import de.eltviller_carneval_verein.karten.model.PaymentStatus;
 import de.eltviller_carneval_verein.karten.model.Presentation;
 import de.eltviller_carneval_verein.karten.ui.event.BookingTreeAccess;
@@ -167,7 +168,28 @@ class MoneyConsistencyTest {
 			countOfMethods += BookingTotals.paidCount(all(), status);
 		}
 		assertEquals(totals.revenueCents(), sumOfMethods, "Summe aller Zahlungsarten (Kassenabgleich) = Einnahmen (Übersicht, Statistik)");
-		assertEquals(totals.paid(), countOfMethods, "Anzahl aller Zahlungsarten = Anzahl bezahlt");
+		assertEquals(totals.paid(), countOfMethods, "ohne geteilte Zahlungen: Anzahl aller Zahlungsarten = Anzahl bezahlt");
+		assertEquals(totals.paid(), BookingTotals.countedBookings(all()), "Zeile Gesamt des Kassenabgleichs = Anzahl bezahlt");
+	}
+
+	/** Teilweise und geteilt bezahlt (KARV-199): Übersicht, Statistik und Kassenabgleich rechnen je Zahlung. */
+	@Test
+	void geteilte_und_teilweise_Zahlung_zaehlen_je_Zahlung() {
+		adler.setPayments(List.of(new Payment(null, PaymentStatus.CARD, 2000, null), new Payment(null, PaymentStatus.CASH, 500, null)));
+		graf.setPayments(List.of(new Payment(null, PaymentStatus.CASH, 1000, null)));
+
+		BookingTotals totals = BookingTotals.of(all());
+		long sumOfMethods = 0;
+		int countOfMethods = 0;
+		for (PaymentStatus status : PaymentStatus.values()) {
+			sumOfMethods += BookingTotals.paidCents(all(), status);
+			countOfMethods += BookingTotals.paidCount(all(), status);
+		}
+		assertEquals(PAID_COUNT + 1, totals.paid(), "Adler ist geteilt bezahlt, Graf nur teilweise");
+		assertEquals(REVENUE + OLD_PRICE + 1000, totals.revenueCents(), "auch die Teilzahlung ist eingenommen");
+		assertEquals(totals.revenueCents(), sumOfMethods, "Summe aller Zahlungsarten = Einnahmen");
+		assertEquals(PAID_COUNT + 2, BookingTotals.countedBookings(all()), "Gesamt zählt jede Buchung mit Zahlung einmal");
+		assertEquals(PAID_COUNT + 3, countOfMethods, "Adler zählt bei Karte und bei Bar");
 	}
 
 	@Test

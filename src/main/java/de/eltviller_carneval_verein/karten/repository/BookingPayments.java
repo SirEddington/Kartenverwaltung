@@ -10,6 +10,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 
+import de.eltviller_carneval_verein.karten.model.Payment;
 import de.eltviller_carneval_verein.karten.model.PaymentStatus;
 import de.eltviller_carneval_verein.karten.model.Requires;
 import de.eltviller_carneval_verein.karten.store.Change;
@@ -31,7 +32,7 @@ import de.eltviller_carneval_verein.karten.store.Version;
 public final class BookingPayments {
 
 	/** Kennung der Zahlung, die aus den alten Feldern entsteht; fest, damit zwei Rechner dieselbe erste Zahlung haben. */
-	public static final String V1_ID = "v1";
+	public static final String V1_ID = Payment.V1_ID;
 
 	static final String PAYMENTS = "payments";
 	/** Das Feld der Kennung einer Zahlung. */

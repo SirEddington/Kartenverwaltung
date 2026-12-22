@@ -23,6 +23,11 @@ import com.fasterxml.jackson.databind.JsonNode;
 @JsonPropertyOrder({ "id", "method", "amount", "date" })
 public final class Payment {
 
+	/**
+	 * Die Kennung der Zahlung, die aus den alten Feldern einer Buchung aus v1.1 entsteht. Neue Zahlungen bekommen sie nie.
+	 */
+	public static final String V1_ID = "v1";
+
 	private final String id;
 	private final PaymentStatus method;
 	@JsonInclude(JsonInclude.Include.NON_NULL)

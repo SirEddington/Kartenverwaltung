@@ -3,22 +3,25 @@ package de.eltviller_carneval_verein.karten.ui.accounting;
 import java.util.List;
 import java.util.Map;
 
+import de.eltviller_carneval_verein.karten.model.Booking;
 import de.eltviller_carneval_verein.karten.model.CashRegister;
 import de.eltviller_carneval_verein.karten.model.CashRegisters;
 import de.eltviller_carneval_verein.karten.model.CashRegisters.CashState;
 import de.eltviller_carneval_verein.karten.model.CashRegisters.VisibleCashRegister;
 import de.eltviller_carneval_verein.karten.model.Event;
+import de.eltviller_carneval_verein.karten.model.PaymentStatus;
 import de.eltviller_carneval_verein.karten.model.Presentation;
 import de.eltviller_carneval_verein.karten.repository.LockedCashRegister;
 import de.eltviller_carneval_verein.karten.repository.StoreEventRepository;
+import de.eltviller_carneval_verein.karten.util.BookingTotals;
 import de.eltviller_carneval_verein.karten.util.MoneyFormat;
 import de.eltviller_carneval_verein.karten.validation.EntityLabels;
 
 /**
- * Die Logik des Kassenabgleichs für Ist-Betrag und Kommentar (KARV-144), ohne JavaFX: was die Felder zeigen, ob sie sich
- * bearbeiten lassen, der Hinweis darunter und der zweite Ist-Betrag. Die Oberfläche dazu ist
- * {@link CashReconciliationController}. Die Regeln stehen im Spec „Kassen am Event", Abschnitt „Oberfläche:
- * Kassenabgleich".
+ * Die Logik des Kassenabgleichs, ohne JavaFX: das Soll je Zahlungsart (KARV-199), und für Ist-Betrag und Kommentar
+ * (KARV-144), was die Felder zeigen, ob sie sich bearbeiten lassen, der Hinweis darunter und der zweite Ist-Betrag. Die
+ * Oberfläche dazu ist {@link CashReconciliationController}. Die Regeln der Kassen stehen im Spec „Kassen am Event",
+ * Abschnitt „Oberfläche: Kassenabgleich".
  */
 final class CashFigures {
 
@@ -42,7 +45,42 @@ final class CashFigures {
 	record Figures(Long actualCents, String comment, boolean editable, String hint, String secondAmountHint, boolean discardable) {
 	}
 
+	/**
+	 * Das Soll je Zahlungsart in Cent und die Anzahl Karten je Zahlungsart ({@link BookingTotals}). {@code totalCount} zählt
+	 * jede Buchung mit einer gezählten Zahlung einmal; eine geteilt bezahlte steht in mehreren Zeilen, deshalb ist es nicht
+	 * deren Summe.
+	 */
+	record Soll(long cashCents, int cashCount, long cardCents, int cardCount, long transferCents, int transferCount, int totalCount) {
+
+		/** Die Summe der Zeilen. */
+		long totalCents() {
+			return cashCents + cardCents + transferCents;
+		}
+	}
+
 	private CashFigures() {
+	}
+
+	/** Das Soll über die Buchungen dieser Vorstellungen ({@link #scope}); Buchungen ohne Platz sind echte Verkäufe. */
+	static Soll soll(List<Presentation> presentations) {
+		long cashCents = 0;
+		long cardCents = 0;
+		long transferCents = 0;
+		int cashCount = 0;
+		int cardCount = 0;
+		int transferCount = 0;
+		int totalCount = 0;
+		for (Presentation presentation : presentations) {
+			List<Booking> bookings = presentation.getBookings() != null ? presentation.getBookings() : List.of();
+			cashCents += BookingTotals.paidCents(bookings, PaymentStatus.CASH);
+			cashCount += BookingTotals.paidCount(bookings, PaymentStatus.CASH);
+			cardCents += BookingTotals.paidCents(bookings, PaymentStatus.CARD);
+			cardCount += BookingTotals.paidCount(bookings, PaymentStatus.CARD);
+			transferCents += BookingTotals.paidCents(bookings, PaymentStatus.TRANSFER);
+			transferCount += BookingTotals.paidCount(bookings, PaymentStatus.TRANSFER);
+			totalCount += BookingTotals.countedBookings(bookings);
+		}
+		return new Soll(cashCents, cashCount, cardCents, cardCount, transferCents, transferCount, totalCount);
 	}
 
 	/**

@@ -36,7 +36,7 @@ public enum TicketColumn {
 	RESERVED_ON("Reserviert am", row -> dateKey(row.getBooking().getReservationDate()), (key, first) -> dateText(key),
 			natural(LocalDate.class)),
 	PRICE("Preis (€)", row -> (Object) row.getBooking().getEffectivePrice(), (key, first) -> centsText(key), natural(Integer.class)),
-	PAID_AMOUNT("Bezahlt (€)", row -> row.getBooking().getPayments().isEmpty() ? Missing.VALUE : (Object) row.getBooking().getPaidCents(),
+	PAID_AMOUNT("Bezahlt (€)", row -> row.getBooking().hasPayments() ? (Object) row.getBooking().getPaidCents() : Missing.VALUE,
 			(key, first) -> centsText(key), natural(Integer.class)),
 	PAYMENT_STATUS("Zahlungsstatus", row -> row.getBooking().getPaymentStatus() == null ? Missing.VALUE : (Object) row.getBooking().getPaymentStatus(),
 			(key, first) -> ((PaymentStatus) key).getDisplayName(), natural(PaymentStatus.class)),

@@ -8,6 +8,7 @@ import org.junit.jupiter.api.Test;
 
 import de.eltviller_carneval_verein.karten.model.Booking;
 import de.eltviller_carneval_verein.karten.model.Event;
+import de.eltviller_carneval_verein.karten.model.Payment;
 import de.eltviller_carneval_verein.karten.model.PaymentStatus;
 import de.eltviller_carneval_verein.karten.model.Presentation;
 
@@ -21,6 +22,110 @@ class BookingTotalsTest {
 		booking.setTableNumber(1);
 		booking.setSeatNumber(seatNumber);
 		return booking;
+	}
+
+	/** Eine reservierte Buchung mit diesem Einzelpreis und diesen Zahlungen. */
+	private Booking reserved(int seatNumber, int price, Payment... payments) {
+		Booking booking = booking(seatNumber);
+		booking.setLastName("A");
+		booking.setEffectivePrice(price);
+		booking.setPayments(List.of(payments));
+		return booking;
+	}
+
+	private static Payment payment(PaymentStatus method, Integer amount) {
+		return new Payment(null, method, amount, null);
+	}
+
+	/** Abnahme 5: Karte 15 € und Bar 3 € auf eine Buchung zu 18 € stehen in beiden Zeilen, die Buchung zählt einmal. */
+	@Test
+	void splitPaymentCountsInBothMethods() {
+		reserved(1, 1800, payment(PaymentStatus.CARD, 1500), payment(PaymentStatus.CASH, 300));
+		List<Booking> bookings = presentation.getBookings();
+
+		assertEquals(1500, BookingTotals.paidCents(bookings, PaymentStatus.CARD));
+		assertEquals(300, BookingTotals.paidCents(bookings, PaymentStatus.CASH));
+		assertEquals(1, BookingTotals.paidCount(bookings, PaymentStatus.CARD));
+		assertEquals(1, BookingTotals.paidCount(bookings, PaymentStatus.CASH));
+		assertEquals(1, BookingTotals.countedBookings(bookings));
+		assertEquals(1800, BookingTotals.of(bookings).revenueCents());
+		assertEquals(1, BookingTotals.of(bookings).paid());
+	}
+
+	@Test
+	void twoPaymentsOfOneMethodCountOnce() {
+		reserved(1, 1800, payment(PaymentStatus.CASH, 1500), payment(PaymentStatus.CASH, 300));
+		List<Booking> bookings = presentation.getBookings();
+
+		assertEquals(1800, BookingTotals.paidCents(bookings, PaymentStatus.CASH));
+		assertEquals(1, BookingTotals.paidCount(bookings, PaymentStatus.CASH));
+		assertEquals(1, BookingTotals.countedBookings(bookings));
+	}
+
+	/** Eine Erstattung mindert das Soll ihrer Art, die Buchung zählt dort nicht mit. */
+	@Test
+	void refundLowersCash() {
+		reserved(1, 1500, payment(PaymentStatus.CARD, 1800), payment(PaymentStatus.CASH, -300));
+		List<Booking> bookings = presentation.getBookings();
+
+		assertEquals(-300, BookingTotals.paidCents(bookings, PaymentStatus.CASH));
+		assertEquals(0, BookingTotals.paidCount(bookings, PaymentStatus.CASH));
+		assertEquals(1, BookingTotals.paidCount(bookings, PaymentStatus.CARD));
+		assertEquals(1, BookingTotals.countedBookings(bookings));
+		assertEquals(1500, BookingTotals.of(bookings).revenueCents());
+	}
+
+	@Test
+	void refundAloneCountsNoBooking() {
+		reserved(1, 1500, payment(PaymentStatus.CASH, -300));
+		List<Booking> bookings = presentation.getBookings();
+
+		assertEquals(-300, BookingTotals.paidCents(bookings, PaymentStatus.CASH));
+		assertEquals(0, BookingTotals.paidCount(bookings, PaymentStatus.CASH));
+		assertEquals(0, BookingTotals.countedBookings(bookings));
+	}
+
+	/** Ein negativer Betrag aus v1.1 (Kennung "v1") zählt wie bisher einmal. */
+	@Test
+	void oldNegativeAmountCountsOnce() {
+		reserved(1, 1500, new Payment(Payment.V1_ID, PaymentStatus.CASH, -500, null));
+		List<Booking> bookings = presentation.getBookings();
+
+		assertEquals(-500, BookingTotals.paidCents(bookings, PaymentStatus.CASH));
+		assertEquals(1, BookingTotals.paidCount(bookings, PaymentStatus.CASH));
+		assertEquals(1, BookingTotals.countedBookings(bookings));
+	}
+
+	@Test
+	void partialCountsRevenueNotPaid() {
+		reserved(1, 1800, payment(PaymentStatus.CASH, 500));
+		List<Booking> bookings = presentation.getBookings();
+
+		BookingTotals totals = BookingTotals.of(bookings);
+		assertEquals(0, totals.paid());
+		assertEquals(500, totals.revenueCents());
+		assertEquals(500, BookingTotals.paidCents(bookings, PaymentStatus.CASH));
+		assertEquals(1, BookingTotals.paidCount(bookings, PaymentStatus.CASH));
+	}
+
+	@Test
+	void amountlessCountsPrice() {
+		reserved(1, 1800, payment(PaymentStatus.TRANSFER, null));
+		List<Booking> bookings = presentation.getBookings();
+
+		assertEquals(1800, BookingTotals.paidCents(bookings, PaymentStatus.TRANSFER));
+		assertEquals(1, BookingTotals.paidCount(bookings, PaymentStatus.TRANSFER));
+		assertEquals(1800, BookingTotals.of(bookings).revenueCents());
+	}
+
+	@Test
+	void freeTicketIsPaidWithoutRevenue() {
+		reserved(1, 0);
+		List<Booking> bookings = presentation.getBookings();
+
+		assertEquals(1, BookingTotals.of(bookings).paid());
+		assertEquals(0, BookingTotals.of(bookings).revenueCents());
+		assertEquals(0, BookingTotals.countedBookings(bookings));
 	}
 
 	@Test

@@ -3,18 +3,19 @@ package de.eltviller_carneval_verein.karten.util;
 import java.util.Collection;
 
 import de.eltviller_carneval_verein.karten.model.Booking;
+import de.eltviller_carneval_verein.karten.model.Payment;
 import de.eltviller_carneval_verein.karten.model.PaymentStatus;
 
 /**
- * Zählungen und Umsätze über Buchungen, in Cent: Einnahmen mit dem gezahlten Betrag ({@link Booking#getPaidCents()}),
- * alles andere mit dem geltenden Preis jeder Buchung ({@link Booking#getEffectivePrice()}). Eine Quelle für
+ * Zählungen und Umsätze über Buchungen, in Cent: Einnahmen und die Zahlen je Zahlungsart mit den Zahlungen
+ * ({@link Booking#amountCents}, KARV-199), alles andere mit dem geltenden Preis jeder Buchung ({@link Booking#getEffectivePrice()}). Eine Quelle für
  * Event-Übersicht, Statistik und Kassenabgleich, damit alle für dieselben Daten dieselben Zahlen zeigen. Buchungen ohne
  * Platz zählen wie jede andere Buchung mit.
  *
- * @param paid           Anzahl bezahlter Buchungen
+ * @param paid           Anzahl bezahlter Buchungen ({@link Booking#isPaid()}, mit Freikarten)
  * @param reserved       Anzahl reservierter Buchungen (mit Nachnamen, auch wenn bezahlt)
  * @param total          Anzahl aller Buchungen
- * @param revenueCents   Einnahmen: Summe der gezahlten Beträge aller Buchungen mit Zahlungen
+ * @param revenueCents   Einnahmen: Summe aller Zahlungen aller Buchungen, auch teilweise bezahlter
  * @param expectedCents  erwartet: Summe der reservierten Buchungen
  * @param potentialCents potenziell: Summe aller Buchungen
  */
@@ -36,26 +37,43 @@ public record BookingTotals(int paid, int reserved, int total, long revenueCents
 			if (booking.isPaid()) {
 				paid++;
 			}
-			// vorläufig (KARV-199): Einnahmen aus jeder Buchung mit Zahlungen, auch wenn noch etwas offen ist
-			if (!booking.getPayments().isEmpty()) {
-				revenue += booking.getPaidCents();
-			}
+			revenue += booking.getPaidCents();
 		}
 		return new BookingTotals(paid, reserved, bookings.size(), revenue, expected, potential);
 	}
 
-	/** Anzahl der Buchungen mit Zahlungen, deren erste genau diese Zahlungsart hat (vorläufig, KARV-199). */
-	public static int paidCount(Collection<Booking> bookings, PaymentStatus status) {
-		return (int) bookings.stream().filter(booking -> paidFirstWith(booking, status)).count();
+	/**
+	 * Anzahl der Buchungen mit mindestens einer Zahlung dieser Art, die mitzählt ({@link #counted}). Eine geteilt bezahlte
+	 * Buchung zählt bei jeder ihrer Arten.
+	 */
+	public static int paidCount(Collection<Booking> bookings, PaymentStatus method) {
+		return (int) bookings.stream()
+				.filter(booking -> booking.getPayments().stream().anyMatch(payment -> payment.getMethod() == method && counted(payment)))
+				.count();
 	}
 
-	/** Summe der gezahlten Beträge der Buchungen mit Zahlungen, deren erste genau diese Zahlungsart hat (vorläufig, KARV-199). */
-	public static long paidCents(Collection<Booking> bookings, PaymentStatus status) {
-		return bookings.stream().filter(booking -> paidFirstWith(booking, status)).mapToLong(Booking::getPaidCents).sum();
+	/** Summe aller Zahlungen dieser Art, auch an nicht bezahlten Buchungen; Erstattungen mindern sie. */
+	public static long paidCents(Collection<Booking> bookings, PaymentStatus method) {
+		return bookings.stream()
+				.mapToLong(booking -> booking.getPayments().stream().filter(payment -> payment.getMethod() == method)
+						.mapToLong(booking::amountCents).sum())
+				.sum();
 	}
 
-	private static boolean paidFirstWith(Booking booking, PaymentStatus status) {
-		return !booking.getPayments().isEmpty() && booking.getPaymentStatus() == status;
+	/**
+	 * Anzahl der Buchungen mit mindestens einer mitzählenden Zahlung ({@link #counted}) irgendeiner Art, jede einmal: die
+	 * Zeile "Gesamt" des Kassenabgleichs.
+	 */
+	public static int countedBookings(Collection<Booking> bookings) {
+		return (int) bookings.stream().filter(booking -> booking.getPayments().stream().anyMatch(BookingTotals::counted)).count();
+	}
+
+	/**
+	 * Ob die Zahlung ihre Buchung in die Anzahl bringt: jede außer einer Erstattung. Die umgewandelte Zahlung aus v1.1
+	 * zählt auch mit negativem Betrag, damit ein alter Bestand dieselbe Anzahl zeigt.
+	 */
+	private static boolean counted(Payment payment) {
+		return payment.getAmount() == null || payment.getAmount() >= 0 || Payment.V1_ID.equals(payment.getId());
 	}
 
 	/** "bezahlt / reserviert / gesamt", z. B. "2 / 3 / 4". */
