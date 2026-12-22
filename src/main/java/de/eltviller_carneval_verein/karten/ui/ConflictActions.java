@@ -31,6 +31,7 @@ import de.eltviller_carneval_verein.karten.repository.BookingPayments;
 import de.eltviller_carneval_verein.karten.repository.LockedUnitException;
 import de.eltviller_carneval_verein.karten.repository.StoreEventRepository;
 import de.eltviller_carneval_verein.karten.repository.StoreHallRepository;
+import de.eltviller_carneval_verein.karten.store.ChainStep;
 import de.eltviller_carneval_verein.karten.store.ConflictInput;
 import de.eltviller_carneval_verein.karten.store.ConflictNote;
 import de.eltviller_carneval_verein.karten.store.ConflictNote.FieldConflict;
@@ -495,7 +496,7 @@ public final class ConflictActions {
 
 	/**
 	 * Übernimmt den eigenen Wert einer Feldgruppe: Das Modell bekommt die Felder der Gruppe aus dem Vermerk
-	 * ({@link FieldConflict#mine()}), dann wird das Event gespeichert. Die Änderung gilt für das Ziel des Vermerks
+	 * ({@link #valueToTake}), dann wird das Event gespeichert. Die Änderung gilt für das Ziel des Vermerks
 	 * ({@link OpenConflict#target()}), bei einer Buchung für die Einheit, auf der sie jetzt lebt ({@link #actionUnit}). Beim
 	 * Vermerk "Platz" zieht sie, wenn sie nicht auf dem eigenen Sitz steht, dorthin um
 	 * wie beim Zuweisen ({@link #assignAndSave}). Hat der Vermerk nur eine Gruppe, ist die Zeile danach bestätigt; bei mehreren erst, wenn jede
@@ -533,7 +534,7 @@ public final class ConflictActions {
 		ObjectNode before = events.payloadOf(unit);
 		VersionId versionBefore = versionOf(unit);
 		saveOrUndo(unit, versionBefore, this::writtenDespite, () -> {
-			events.applyGroup(unit, group, conflict.mine());
+			events.applyGroup(unit, group, valueToTake(row.conflict(), conflict));
 			save(event);
 		}, e -> {
 			try {
@@ -578,7 +579,7 @@ public final class ConflictActions {
 			return false;
 		}
 		FieldConflict field = fieldOf(note, group);
-		boolean payments = conflict.unit().type() == UnitType.BOOKING && BookingPayments.isPaymentGroup(group);
+		boolean payments = isPayments(conflict, group);
 		if (field == null || field.mine().isEmpty() && !payments) {
 			return false;
 		}
@@ -594,7 +595,7 @@ public final class ConflictActions {
 		if (payments) {
 			String bookingId = ConflictInput.bookingIdOf(payload);
 			return bookingId != null && bookingId.equals(bookingIdOf(conflict))
-					&& BookingPayments.carries(payload, group, field.mine());
+					&& BookingPayments.carries(payload, group, valueToTake(conflict, field));
 		}
 		if (PLACE_GROUP.equals(group) && isUnassigned(field.mine())) {
 			// "ohne Platz" ist übernommen, sobald die Buchung ohne Platz steht; der alte Sitz im eigenen Wert zählt dann nicht
@@ -608,6 +609,83 @@ public final class ConflictActions {
 			}
 		}
 		return true;
+	}
+
+	/** Ob die Feldgruppe die Zahlungen einer Buchung betrifft. */
+	private static boolean isPayments(OpenConflict conflict, String group) {
+		return conflict.unit().type() == UnitType.BOOKING && BookingPayments.isPaymentGroup(group);
+	}
+
+	/**
+	 * Der eigene Wert der Gruppe, wie er ins Modell kommt: der aus dem Vermerk. Eine eigene Zahlung ohne Betrag meint aber den
+	 * Preis, der in der eigenen Fassung galt ({@link #formerPrice}); gilt jetzt ein anderer, bekommt sie ihn als Betrag, sonst
+	 * stiege oder fiele mit dem Übernehmen still die gezahlte Summe (KARV-199). Ist er unbekannt, bleibt sie ohne Betrag.
+	 */
+	private ObjectNode valueToTake(OpenConflict conflict, FieldConflict field) {
+		if (!isPayments(conflict, field.group()) || !BookingPayments.hasAmountless(field.mine())
+				|| !(events.modelObject(actionUnit(conflict)) instanceof Booking booking)) {
+			return field.mine();
+		}
+		Integer former = formerPrice(conflict);
+		return former == null || former == booking.getEffectivePrice() ? field.mine()
+				: BookingPayments.withAmounts(field.mine(), former);
+	}
+
+	/**
+	 * Der Preis, der in der weichenden eigenen Fassung der Buchung galt: ihr Einzelpreis, sonst der Standardpreis der
+	 * Vorstellung, den sie kannte ({@link #defaultPriceAt}); {@code null}, wenn er sich nicht ermitteln lässt.
+	 */
+	private Integer formerPrice(OpenConflict conflict) {
+		Version mine = dropped(conflict);
+		if (mine == null || mine.deleted() || mine.payload() == null || mine.newerContent()) {
+			return null;
+		}
+		JsonNode own = mine.payload().path("price");
+		if (own.isInt()) {
+			return own.asInt();
+		}
+		// dropped hat sich die Einheit der Version gemerkt
+		UnitKey unit = dropped.keySet().stream().filter(ref -> ref.id().equals(mine.id())).findFirst().orElseThrow().unit();
+		try {
+			return defaultPriceAt(UnitKey.presentation(unit.eventId(), unit.presentationId()), forkOf(unit, mine));
+		} catch (IOException e) {
+			return null;
+		}
+	}
+
+	/**
+	 * Der letzte Stand der gültigen Kette, auf dem die weichende Version aufbaut; ohne einen solchen ihr ältester lesbarer
+	 * Vorgänger oder sie selbst.
+	 */
+	private Version forkOf(UnitKey unit, Version lost) throws IOException {
+		Set<VersionId> chain = new HashSet<>();
+		sync.chains(List.of(unit)).get(unit).forEach(step -> chain.add(step.version()));
+		Version fork = lost;
+		while (fork.firstParent() != null && !chain.contains(fork.id())) {
+			Version parent = sync.version(unit, fork.firstParent());
+			if (parent == null) {
+				break;
+			}
+			fork = parent;
+		}
+		return fork;
+	}
+
+	/**
+	 * Der Standardpreis der Vorstellung, als {@code booking} geschrieben wurde. Der heutige taugt nicht: Hat ihn ein anderer
+	 * Rechner gleichzeitig geändert, kannte die eigene Fassung ihn nicht ({@link Presentation#changePrice} hält sonst den
+	 * bisherigen an der Buchung fest).
+	 */
+	private Integer defaultPriceAt(UnitKey presentation, Version booking) throws IOException {
+		VersionId known = null;
+		for (ChainStep step : sync.chains(List.of(presentation)).get(presentation)) {
+			boolean before = step.version().compareTo(booking.id()) <= 0 || step.saveId().equals(booking.saveId());
+			if (before && !step.deleted()) {
+				known = step.version();
+			}
+		}
+		Version version = known == null ? null : sync.version(presentation, known);
+		return version == null ? null : version.payload().path("price").asInt();
 	}
 
 	/** Gleiche Werte; ein fehlendes Feld gilt als {@code null}, Zahlen zählen nach ihrem Wert. */

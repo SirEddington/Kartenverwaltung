@@ -44,6 +44,7 @@ import de.eltviller_carneval_verein.karten.model.Event;
 import de.eltviller_carneval_verein.karten.model.Hall;
 import de.eltviller_carneval_verein.karten.model.Payment;
 import de.eltviller_carneval_verein.karten.model.PaymentStatus;
+import de.eltviller_carneval_verein.karten.model.Payments;
 import de.eltviller_carneval_verein.karten.model.Presentation;
 import de.eltviller_carneval_verein.karten.model.Seat;
 import de.eltviller_carneval_verein.karten.model.SeatingPlan;
@@ -72,6 +73,7 @@ import de.eltviller_carneval_verein.karten.store.UnitKey;
 import de.eltviller_carneval_verein.karten.store.UnitSnapshot;
 import de.eltviller_carneval_verein.karten.store.UnitState;
 import de.eltviller_carneval_verein.karten.store.UnitType;
+import de.eltviller_carneval_verein.karten.store.VersionId;
 import de.eltviller_carneval_verein.karten.tracking.ChangeTracker;
 import de.eltviller_carneval_verein.karten.ui.ConflictActions.Availability;
 import de.eltviller_carneval_verein.karten.ui.ConflictList.Action;
@@ -1960,6 +1962,145 @@ class ConflictActionsTest {
 		assertFalse(b.actions().isAdopted(conflict, "payment:v1"));
 		assertFalse(b.actions().availability(rowOf(conflict)).enabled());
 	}
+	// Eine Zahlung ohne Betrag meint den Preis der eigenen Fassung -->
+
+	/** Beide kennen v1 (Karte, ohne Betrag) an der ersten Buchung; {@code ownPrice} ist ihr Einzelpreis, der Standardpreis 15 €. */
+	private void bothKnowAmountlessPayment(Integer ownPrice) {
+		a.friday().setPrice(1500);
+		a.seat(0).setPrice(ownPrice);
+		a.seat(0).setPayments(List.of(payment("v1", PaymentStatus.CARD, null)));
+		a.saveEvent();
+		settle();
+		assertEquals(1500, b.seat(0).getEffectivePrice());
+		assertEquals(a.seat(0).getPayments(), b.seat(0).getPayments());
+	}
+
+	/** "b" berichtigt die Art auf Bar, ohne Betrag; "a" hat inzwischen gespeichert. */
+	private Row correctMethodOnB() {
+		b.seat(0).setPayments(List.of(payment("v1", PaymentStatus.CASH, null)));
+		b.saveEvent();
+		settle();
+		Row row = b.onlyRow();
+		assertEquals(List.of("payment:v1"), groupsOf(row));
+		assertFalse(row.fields().get(0).adopted(), "noch gilt die Zahlung des anderen Rechners");
+		return row;
+	}
+
+	/** "a" erhöht den Einzelpreis der Buchung auf 18 €; dabei hält v1 ihre 15 € fest. "b" berichtigt gleichzeitig die Art. */
+	private Row priceRaisedAgainstMethod() {
+		a.seat(0).setPrice(1800);
+		Payments.keepAmountlessAtPrice(a.seat(0), 1500);
+		a.saveEvent();
+		Row row = correctMethodOnB();
+		assertEquals(1800, b.seat(0).getEffectivePrice());
+		assertEquals(List.of(payment("v1", PaymentStatus.CARD, 1500)), b.seat(0).getPayments());
+		return row;
+	}
+
+	/** Der Preis der eigenen Fassung: ihr Einzelpreis oder, ohne ihn, der Standardpreis der Vorstellung. */
+	@ParameterizedTest
+	@ValueSource(booleans = { true, false })
+	void takenAmountlessPaymentKeepsMyFormerPrice(boolean ownPrice) throws IOException {
+		bothKnowAmountlessPayment(ownPrice ? 1500 : null);
+		Row row = priceRaisedAgainstMethod();
+
+		b.actions().takeMyValue(row, "payment:v1");
+
+		assertEquals(List.of(payment("v1", PaymentStatus.CASH, 1500)), b.seat(0).getPayments());
+		assertEquals(1500, b.seat(0).getPaidCents());
+		assertEquals(300, b.seat(0).getOpenCents());
+		assertTrue(b.actions().isAdopted(row.conflict(), "payment:v1"));
+		assertEquals(1500, b.sync.unitState(b.seatUnit(0)).current().payload().at("/payments/0/amount").asInt());
+		assertEquals(List.of(), b.sync.openConflicts());
+	}
+
+	@Test
+	void takenAmountlessPaymentStaysAmountlessAtTheSamePrice() {
+		bothKnowAmountlessPayment(null);
+		a.seat(0).setPayments(List.of(payment("v1", PaymentStatus.TRANSFER, null)));
+		a.saveEvent();
+		Row row = correctMethodOnB();
+
+		b.actions().takeMyValue(row, "payment:v1");
+
+		assertEquals(List.of(payment("v1", PaymentStatus.CASH, null)), b.seat(0).getPayments());
+		assertTrue(b.actions().isAdopted(row.conflict(), "payment:v1"));
+	}
+
+	/**
+	 * "a" ändert den Standardpreis; die Buchung behält dabei 15 € als Einzelpreis. Es zählt der Standardpreis, den "b" kannte,
+	 * nicht der neue: Sonst gälten 18 € als gezahlt.
+	 */
+	@Test
+	void newDefaultPriceIsNotMyFormerPrice() {
+		bothKnowAmountlessPayment(null);
+		a.friday().changePrice(1800);
+		a.seat(0).setPayments(List.of(payment("v1", PaymentStatus.TRANSFER, null)));
+		a.saveEvent();
+		clock.advance(ROUND);
+		Row row = correctMethodOnB();
+		assertEquals(1800, b.friday().getPrice());
+		assertEquals(1500, b.seat(0).getEffectivePrice());
+
+		b.actions().takeMyValue(row, "payment:v1");
+
+		assertEquals(List.of(payment("v1", PaymentStatus.CASH, null)), b.seat(0).getPayments());
+		assertEquals(1500, b.seat(0).getPaidCents());
+		assertTrue(b.actions().isAdopted(row.conflict(), "payment:v1"));
+	}
+
+	/** Die ganze Liste: Jede eigene Zahlung ohne Betrag bekommt den früheren Preis, die übrigen bleiben. */
+	@Test
+	void takenWholeListCompletesEveryAmountlessPayment() {
+		bothKnowAmountlessPayment(1500);
+		Row real = priceRaisedAgainstMethod();
+		ObjectNode mine = JsonNodeFactory.instance.objectNode();
+		mine.putArray("payments").add(JsonNodeFactory.instance.objectNode().put("id", "v1").put("method", "CASH"))
+				.add(JsonNodeFactory.instance.objectNode().put("id", "p2").put("method", "CARD").put("amount", 200))
+				.add(JsonNodeFactory.instance.objectNode().put("id", "p3").put("method", "TRANSFER"));
+		ObjectNode theirs = b.repository.payloadOf(b.seatUnit(0)).deepCopy().retain("payments");
+		OpenConflict conflict = withFields(real.conflict(), new FieldConflict("payment", mine, theirs));
+		assertFalse(b.actions().isAdopted(conflict, "payment"));
+
+		b.actions().takeMyValue(rowOf(conflict), "payment");
+
+		assertEquals(List.of(new Payment("v1", PaymentStatus.CASH, 1500, null), new Payment("p2", PaymentStatus.CARD, 200, null),
+				new Payment("p3", PaymentStatus.TRANSFER, 1500, null)), b.seat(0).getPayments());
+		assertTrue(b.actions().isAdopted(conflict, "payment"));
+	}
+
+	/** Die weichende Fassung ist lokal nicht lesbar: Der frühere Preis ist unbekannt und wird nicht geraten. */
+	@Test
+	void takenPaymentStaysAmountlessWhenMyVersionIsUnreadable() {
+		bothKnowAmountlessPayment(1500);
+		OpenConflict real = priceRaisedAgainstMethod().conflict();
+		ConflictNote note = real.note();
+		UnitKey byId = UnitKey.unassignedBooking(b.event.getId(), b.friday().getId(), b.seat(0).getId());
+		OpenConflict conflict = new OpenConflict(real.id(), real.unit(), real.at(), real.saveId(), new ConflictNote(note.kind(),
+				note.affected(), note.other(), note.fields(), byId, null, VersionId.of("00000000001-abcdefgh-0001")), null);
+		Row row = rowOf(conflict);
+		assertFalse(row.fields().get(0).adopted());
+
+		b.actions().takeMyValue(row, "payment:v1");
+
+		assertEquals(List.of(payment("v1", PaymentStatus.CASH, null)), b.seat(0).getPayments());
+		assertTrue(b.actions().isAdopted(conflict, "payment:v1"));
+	}
+
+	@Test
+	void failedTakeOfACompletedPaymentPutsTheStateBack() {
+		bothKnowAmountlessPayment(1500);
+		Row row = priceRaisedAgainstMethod();
+		ObjectNode before = b.repository.payloadOf(b.seatUnit(0));
+
+		assertThrows(IllegalStateException.class,
+				() -> b.actions(saved -> false, hall -> true).takeMyValue(row, "payment:v1"));
+
+		assertEquals(before, b.repository.payloadOf(b.seatUnit(0)));
+		assertFalse(b.actions().isAdopted(row.conflict(), "payment:v1"));
+	}
+
+	// <-- Eine Zahlung ohne Betrag
 
 	// <-- Zahlungen
 }

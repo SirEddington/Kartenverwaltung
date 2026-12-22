@@ -216,5 +216,23 @@ class BookingPaymentsTest {
 		assertTrue(BookingPayments.carries(json("{\"id\":\"b\"}"), "payment", json("{}")));
 	}
 
+	/** Nur Zahlungen ohne Betrag bekommen den Preis; der Ausschnitt selbst ändert sich nicht. */
+	@Test
+	void withAmountsFillsOnlyMissingAmounts() throws Exception {
+		String rest = ",{\"id\":\"b\",\"method\":\"CASH\",\"amount\":0},{\"id\":\"c\",\"method\":\"CASH\",\"amount\":-5}]}";
+		ObjectNode slice = json("{\"payments\":[{\"id\":\"a\",\"method\":\"CARD\"},{\"id\":\"d\",\"method\":\"CARD\",\"amount\":null}"
+				+ rest);
+		ObjectNode before = slice.deepCopy();
+
+		assertTrue(BookingPayments.hasAmountless(slice));
+		ObjectNode filled = BookingPayments.withAmounts(slice, 1500);
+
+		assertEquals(json("{\"payments\":[{\"id\":\"a\",\"method\":\"CARD\",\"amount\":1500},"
+				+ "{\"id\":\"d\",\"method\":\"CARD\",\"amount\":1500}" + rest), filled);
+		assertEquals(before, slice);
+		assertFalse(BookingPayments.hasAmountless(filled));
+		assertFalse(BookingPayments.hasAmountless(json("{}")));
+	}
+
 	// <-- Konfliktvermerke
 }

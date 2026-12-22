@@ -38,6 +38,8 @@ public final class BookingPayments {
 	static final String ID = "id";
 	/** Das Feld des Zahldatums einer Zahlung. */
 	static final String DATE = "date";
+	/** Das Feld des Betrags einer Zahlung; fehlt es, gilt der Preis der Buchung. */
+	private static final String AMOUNT = "amount";
 
 	private static final String OLD_STATUS = "paymentStatus";
 	private static final String OLD_AMOUNT = "paidAmount";
@@ -69,7 +71,7 @@ public final class BookingPayments {
 			payment.put(ID, V1_ID);
 			payment.set("method", status);
 			if (amount != null && !amount.isNull()) {
-				payment.set("amount", amount);
+				payment.set(AMOUNT, amount);
 			}
 			if (date != null && !date.isNull()) {
 				payment.set(DATE, date);
@@ -252,6 +254,27 @@ public final class BookingPayments {
 			list.add(wanted.deepCopy());
 		}
 		return result;
+	}
+
+	/** Ob der Ausschnitt eine Zahlung ohne Betrag enthält. */
+	public static boolean hasAmountless(ObjectNode slice) {
+		for (JsonNode payment : slice.path(PAYMENTS)) {
+			if (!payment.hasNonNull(AMOUNT)) {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	/** Eine Kopie des Ausschnitts, in der jede Zahlung ohne Betrag {@code price} als Betrag trägt. */
+	public static ObjectNode withAmounts(ObjectNode slice, int price) {
+		ObjectNode copy = slice.deepCopy();
+		for (JsonNode payment : copy.path(PAYMENTS)) {
+			if (payment instanceof ObjectNode entry && !entry.hasNonNull(AMOUNT)) {
+				entry.put(AMOUNT, price);
+			}
+		}
+		return copy;
 	}
 
 	/** Die Zahlung mit der Kennung; {@code null}, wenn es sie nicht gibt. */
