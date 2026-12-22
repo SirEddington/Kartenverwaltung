@@ -1743,6 +1743,157 @@ class BookingPolicyTest {
 		}
 	}
 
+	/**
+	 * s1 trug x ohne Zahlung, eine Auflösung ergänzte an x die Zahlung Y. Eine Seite baut darauf auf und hat x storniert und
+	 * b verkauft, die andere ist eine Auflösung, die ebenfalls b trägt, ohne von Y zu wissen: Y gehört zu x und kommt nicht
+	 * an b, gleich welche Seite b mit welcher Zahlung trägt.
+	 */
+	@ParameterizedTest(name = "Meine baut auf der Auflösung auf: {0}")
+	@ValueSource(booleans = { true, false })
+	void paymentOfTheReplacedBookingStaysOffTheNewOne(boolean ownInformed) {
+		UnitKey s1 = TrailFixture.seat("s1");
+		for (ObjectNode sold : List.of(TrailFixture.booking("b", "s1", payments(THEIRS_ADDED)),
+				TrailFixture.booking("b", "s1"))) {
+			TrailFixture world = new TrailFixture();
+			Version base = world.claim(s1, world.version(TrailFixture.THIRD, null, TrailFixture.booking("x", "s1")));
+			ObjectNode bare = TrailFixture.booking("b", "s1");
+			Version resolved = world.merge(TrailFixture.THIRD, "save-r", List.of(base),
+					TrailFixture.booking("x", "s1", payments(EARLIER)));
+			ConflictInput input;
+			if (ownInformed) {
+				world.claim(s1, world.merge(TrailFixture.OTHER, "save-q", List.of(base), bare));
+				world.beside(s1, resolved);
+				Version sale = world.beside(s1, world.version(TrailFixture.OWN, resolved, sold));
+				input = world.input(s1, base, List.of(resolved, sale));
+			} else {
+				world.claim(s1, resolved);
+				world.claim(s1, world.version(TrailFixture.OTHER, resolved, sold));
+				Version lost = world.beside(s1, world.merge(TrailFixture.OWN, "save-q", List.of(base), bare));
+				input = world.input(s1, base, List.of(lost));
+			}
+
+			Resolution resolution = POLICY.resolve(input);
+
+			assertEquals(written(sold), resolution.payload());
+			assertNull(resolution.note());
+			assertEquals(List.of(), resolution.extra());
+		}
+	}
+
+	/**
+	 * Beide Seiten tragen x wie die Basis und ergänzten je eine Zahlung; dazwischen setzte eine Auflösung b auf den Sitz, und
+	 * eine Seite speicherte darauf auf ihrem alten Stand mit x weiter. Die Auflösung sagt über die Zahlungen an x nichts:
+	 * Verglichen wird gegen die Basis, beide Zahlungen bleiben.
+	 */
+	@ParameterizedTest(name = "Meine baut auf der Auflösung auf: {0}")
+	@ValueSource(booleans = { true, false })
+	void resolutionWithAnotherBookingHidesNoPayment(boolean ownInformed) {
+		TrailFixture world = new TrailFixture();
+		UnitKey s1 = TrailFixture.seat("s1");
+		Version base = world.claim(s1,
+				world.version(TrailFixture.THIRD, null, TrailFixture.booking("x", "s1", payments(V1))));
+		Version resolved = world.merge(TrailFixture.THIRD, "save-r", List.of(base),
+				TrailFixture.booking("b", "s1", payments(V1, EARLIER)));
+		ObjectNode informed = TrailFixture.booking("x", "s1", payments(V1, MINE_ADDED));
+		ObjectNode stale = TrailFixture.booking("x", "s1", payments(V1, THEIRS_ADDED));
+		ConflictInput input;
+		if (ownInformed) {
+			world.claim(s1, world.version(TrailFixture.OTHER, base, stale));
+			world.beside(s1, resolved);
+			Version edit = world.beside(s1, world.version(TrailFixture.OWN, resolved, informed));
+			input = world.input(s1, base, List.of(resolved, edit));
+		} else {
+			world.claim(s1, resolved);
+			world.claim(s1, world.version(TrailFixture.OTHER, resolved, informed));
+			Version edit = world.beside(s1, world.version(TrailFixture.OWN, base, stale));
+			input = world.input(s1, base, List.of(edit));
+		}
+
+		Resolution resolution = POLICY.resolve(input);
+
+		assertEquals(List.of("v1", "m1", "a1"), paymentIds(resolution.payload()));
+		assertEquals("x", ConflictInput.bookingIdOf(resolution.payload()));
+		assertNull(resolution.note());
+	}
+
+	/** s1 trägt x (Zahlung v1); beide Rechner haben x ersetzt, beide durch die Buchung b, mit diesen Inhalten. */
+	private static Resolution bothPlacedTheSameBooking(ObjectNode mine, ObjectNode theirs) {
+		TrailFixture world = new TrailFixture();
+		UnitKey s1 = TrailFixture.seat("s1");
+		Version base = world.claim(s1,
+				world.version(TrailFixture.THIRD, null, TrailFixture.booking("x", "s1", payments(V1))));
+		world.claim(s1, world.version(TrailFixture.OTHER, base, theirs));
+		Version own = world.beside(s1, world.version(TrailFixture.OWN, base, mine));
+		return POLICY.resolve(world.input(s1, base, List.of(own)));
+	}
+
+	/**
+	 * Auch mit Spur bleibt eine Zahlung an b, die nur eine Seite kennt, obwohl die ersetzte Buchung die gleiche v1 hatte;
+	 * alles andere an b bleibt "Deren".
+	 */
+	@Test
+	void sameBookingPlacedOnBothSidesKeepsThePaymentsOfBoth() {
+		ObjectNode paid = TrailFixture.booking("b", "s1", payments(V1));
+		ObjectNode bare = TrailFixture.booking("b", "s1", b -> b.setLastName("Schulz"));
+		ObjectNode barePaid = TrailFixture.booking("b", "s1", b -> {
+			b.setLastName("Schulz");
+			b.setPayments(List.of(V1));
+		});
+
+		Resolution minePaid = bothPlacedTheSameBooking(paid, bare);
+		assertEquals(written(barePaid), minePaid.payload());
+		assertNull(minePaid.note());
+		assertEquals(List.of(), minePaid.extra());
+
+		Resolution theirsPaid = bothPlacedTheSameBooking(bare, paid);
+		assertEquals(written(paid), theirsPaid.payload());
+		assertNull(theirsPaid.note());
+
+		Resolution oldFormat = bothPlacedTheSameBooking(oldFormat(paid), oldFormat(bare));
+		assertEquals(written(barePaid), oldFormat.payload());
+		assertNull(oldFormat.note());
+	}
+
+	/** Ebenso, wenn beide v1 verschieden tragen: "Deren" gilt, der Vermerk nennt nur diese Zahlung. */
+	@Test
+	void sameBookingPlacedOnBothSidesNotesTheDisputedPayment() {
+		Payment theirPayment = payment("v1", 1200, "2026-12-02");
+		ObjectNode mine = TrailFixture.booking("b", "s1", payments(V1, MINE_ADDED));
+		ObjectNode theirs = TrailFixture.booking("b", "s1", payments(theirPayment));
+
+		Resolution resolution = bothPlacedTheSameBooking(mine, theirs);
+
+		assertEquals(written(TrailFixture.booking("b", "s1", payments(theirPayment, MINE_ADDED))), resolution.payload());
+		ConflictNote note = resolution.note();
+		assertEquals(Kind.FIELDS, note.kind());
+		assertEquals(TrailFixture.OWN, note.affected());
+		assertEquals(TrailFixture.OTHER, note.other().machine());
+		assertEquals(List.of("payment:v1"), note.fields().stream().map(ConflictNote.FieldConflict::group).toList());
+		assertEquals(1000, note.fields().get(0).mine().get("payments").get(0).get("amount").asInt());
+		assertEquals(1200, note.fields().get(0).theirs().get("payments").get(0).get("amount").asInt());
+	}
+
+	/**
+	 * Hat dieser Rechner b hier nicht selbst hingesetzt, sondern nur eine verlorene Auflösung von ihm (sie übernahm den
+	 * Verkauf der anderen Seite), bleibt "Deren": Die andere Seite hat die Zahlung inzwischen entfernt.
+	 */
+	@Test
+	void lostResolutionDoesNotBringBackARemovedPayment() {
+		TrailFixture world = new TrailFixture();
+		UnitKey s1 = TrailFixture.seat("s1");
+		Version base = world.claim(s1, world.version(TrailFixture.THIRD, null, TrailFixture.booking("x", "s1")));
+		ObjectNode paid = TrailFixture.booking("b", "s1", payments(V1));
+		Version sold = world.claim(s1, world.version(TrailFixture.OTHER, base, paid));
+		Version lost = world.beside(s1, world.version(TrailFixture.OWN, base, TrailFixture.booking("m", "s1")));
+		Version merged = world.beside(s1, world.merge(TrailFixture.OWN, "save-r", List.of(sold, lost), paid));
+		Version removed = world.claim(s1, world.version(TrailFixture.OTHER, sold, TrailFixture.booking("b", "s1")));
+
+		Resolution resolution = POLICY.resolve(world.input(s1, base, List.of(lost, merged)));
+
+		assertEquals(written(removed.payload()), resolution.payload());
+		assertNull(resolution.note());
+	}
+
 	/** Die Gegenseite einer strittigen Zahlung ist nicht, wer die gleiche v1 an einer anderen Buchung des Sitzes hatte. */
 	@Test
 	void counterpartOfAPaymentIsNotAnotherBookingOfTheSeat() {

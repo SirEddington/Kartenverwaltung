@@ -34,7 +34,8 @@ final class FieldMerge {
 	 *
 	 * @param merged    der zusammengeführte Inhalt (eine neue Kopie)
 	 * @param conflicts die Gruppen, in denen beide Seiten verschieden geändert haben, mit den Gruppenfeldern beider
-	 *                  Seiten; in der zusammengeführten Fassung gilt dort der Stand von "Deren"
+	 *                  Seiten; in der zusammengeführten Fassung gilt dort der Stand von "Deren", bei den Zahlungen
+	 *                  verschiedener Buchungen der der geltenden Buchung
 	 */
 	record Result(ObjectNode merged, List<FieldConflict> conflicts) {
 	}
@@ -55,9 +56,10 @@ final class FieldMerge {
 	 * <ul>
 	 * <li>Ist nur die Basis eine andere Buchung, zählt sie als Stand ohne Zahlungen: Jede Zahlung beider Seiten ist neu
 	 * und bleibt.</li>
-	 * <li>Sind {@code mine} und {@code theirs} verschiedene Buchungen, gilt eine Seite nur dann als unverändert, wenn sie
-	 * noch die Buchung der Basis mit denselben Zahlungen ist; sonst ist die ganze Liste strittig.</li>
-	 * <li>Zwei Listen ohne Einträge sind immer gleich.</li>
+	 * <li>Sind {@code mine} und {@code theirs} verschiedene Buchungen, geht die Liste mit der Buchung, deren Kennung das
+	 * Ergebnis trägt, nie gemischt ({@link #paymentsOfTheWinner}).</li>
+	 * <li>Hat eine der beiden Seiten keine lesbare Kennung, sind nur zwei Listen ohne Einträge gleich; sonst ist die ganze
+	 * Liste strittig, wenn beide Seiten sie gegenüber der Basis geändert haben.</li>
 	 * </ul>
 	 *
 	 * @param base   der Stand, auf dem beide Seiten aufbauen; {@code null} gilt als leeres Objekt
@@ -73,6 +75,10 @@ final class FieldMerge {
 		for (Map.Entry<String, List<String>> group : withUnknownFields(groups, before, mine, theirs).entrySet()) {
 			List<String> fields = group.getValue();
 			String key = entryKey(groups, group.getKey());
+			if (key != null && otherBooking(mine, theirs)) {
+				paymentsOfTheWinner(merged, conflicts, group, key, before, mine, theirs);
+				continue;
+			}
 			if (sameGroup(mine, theirs, fields, key) || sameGroup(mine, before, fields, key)) {
 				continue; // beide gleich, oder nur "Deren" hat geändert: "Deren" gilt, und die Kopie hat sie schon
 			}
@@ -112,6 +118,27 @@ final class FieldMerge {
 	}
 
 	/**
+	 * Die Zahlungen, wenn "Meine" und "Deren" verschiedene Buchungen sind: Es gilt die ganze Liste der Seite, deren
+	 * Buchungs-ID das Ergebnis trägt. Das ist wie beim Feld der ID "Meine", wenn "Deren" noch die Buchung der Basis ist,
+	 * sonst "Deren". Strittig ist die Gruppe als Ganzes, wenn die weichende Seite die Zahlungen der Buchung der Basis
+	 * geändert hat oder wenn sie eine andere Buchung mit Zahlungen ist.
+	 */
+	private static void paymentsOfTheWinner(ObjectNode merged, List<FieldConflict> conflicts,
+			Map.Entry<String, List<String>> group, String key, ObjectNode base, ObjectNode mine, ObjectNode theirs) {
+		List<String> fields = group.getValue();
+		boolean mineWins = sameBooking(theirs, base);
+		if (mineWins) {
+			copyFields(merged, mine, fields);
+		}
+		ObjectNode loser = mineWins ? theirs : mine;
+		boolean changed = sameBooking(loser, base) ? !sameGroup(loser, base, fields, key)
+				: !hasNoEntries(loser, fields.get(0));
+		if (changed) {
+			conflicts.add(new FieldConflict(group.getKey(), slice(mine, fields), slice(theirs, fields)));
+		}
+	}
+
+	/**
 	 * Führt eine Gruppe aus genau einem Listenfeld mit Schlüssel je Eintrag zusammen. Je Kennung gilt wie bei einer Gruppe:
 	 * Hat nur eine Seite den Eintrag geändert, ergänzt oder entfernt, gilt diese; sind beide gleich, ist es kein Konflikt;
 	 * sonst gilt "Deren" (der Eintrag oder sein Fehlen), und der Eintrag kommt als Konflikt in das Ergebnis. Die
@@ -121,8 +148,8 @@ final class FieldMerge {
 	 *
 	 * @param merged    bekommt die Liste; ohne Einträge entfällt das Feld
 	 * @param conflicts bekommt die strittigen Einträge
-	 * @return {@code false}, ohne etwas zu ändern, wenn die Gruppe als Ganzes strittig ist: "Meine" und "Deren" sind
-	 *         verschiedene Buchungen, oder eine Liste lässt sich nicht je Kennung lesen
+	 * @return {@code false}, ohne etwas zu ändern, wenn die Gruppe als Ganzes strittig ist: "Meine" oder "Deren" hat keine
+	 *         lesbare Buchungs-ID, oder eine Liste lässt sich nicht je Kennung lesen
 	 */
 	private static boolean mergeEntries(ObjectNode merged, List<FieldConflict> conflicts,
 			Map.Entry<String, List<String>> group, String key, ObjectNode base, ObjectNode mine, ObjectNode theirs) {
@@ -170,6 +197,13 @@ final class FieldMerge {
 			kept.forEach(entry -> list.add(entry.deepCopy()));
 		}
 		return true;
+	}
+
+	/** Ob beide Stände verschiedene Buchungen sind; ohne lesbare ID auf einer Seite lässt sich das nicht sagen. */
+	private static boolean otherBooking(ObjectNode a, ObjectNode b) {
+		String id = ConflictInput.bookingIdOf(a);
+		String other = ConflictInput.bookingIdOf(b);
+		return id != null && other != null && !id.equals(other);
 	}
 
 	/** Ob beide Stände dieselbe Buchung sind (gleiche Buchungs-ID); ohne lesbare ID nicht. */

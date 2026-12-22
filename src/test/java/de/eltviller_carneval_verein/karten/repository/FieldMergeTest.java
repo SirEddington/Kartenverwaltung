@@ -373,10 +373,10 @@ class FieldMergeTest {
 		return paid(payments).replaceFirst("\"id\":\"b\"", "\"id\":\"" + id + "\"");
 	}
 
-	/** Prüft, dass die Zahlungen als Ganzes strittig sind und die von "Deren" gelten. */
-	private static void assertWholeListDisputed(String base, String mine, String theirs) {
+	/** Prüft, dass die Zahlungen als Ganzes strittig sind und mit ihrer Buchung die von {@code winner} gelten. */
+	private static void assertWholeListDisputed(String winner, String base, String mine, String theirs) {
 		FieldMerge.Result result = merge(base, mine, theirs);
-		assertEquals(json(theirs).get("payments"), result.merged().get("payments"));
+		assertEquals(json(winner), result.merged());
 		FieldConflict payment = result.conflicts().stream().filter(conflict -> conflict.group().startsWith("payment"))
 				.findFirst().orElseThrow();
 		assertEquals("payment", payment.group());
@@ -384,10 +384,11 @@ class FieldMergeTest {
 		assertEquals(json(theirs).get("payments"), payment.theirs().get("payments"));
 	}
 
-	/** Prüft, dass an den Zahlungen nichts strittig ist und diese gelten. */
-	private static void assertPayments(String expected, String base, String mine, String theirs) {
+	/** Prüft, dass an den Zahlungen nichts strittig ist und mit ihrer Buchung die von {@code winner} gelten. */
+	private static void assertPayments(String winner, String base, String mine, String theirs) {
 		FieldMerge.Result result = merge(base, mine, theirs);
-		assertEquals(json(expected).get("payments"), result.merged().get("payments"));
+		assertEquals(json(winner).get("id"), result.merged().get("id"));
+		assertEquals(json(winner).get("payments"), result.merged().get("payments"));
 		assertTrue(result.conflicts().stream().noneMatch(conflict -> conflict.group().startsWith("payment")),
 				result.conflicts().toString());
 	}
@@ -419,17 +420,32 @@ class FieldMergeTest {
 		}
 	}
 
-	/** "Meine" und "Deren" sind verschiedene Buchungen: Gleiche Kennungen sagen nichts, die ganze Liste ist strittig. */
+	/**
+	 * "Meine" und "Deren" sind verschiedene Buchungen: Die Liste geht mit der Buchung, die gilt, nie gemischt. Strittig ist
+	 * sie als Ganzes, wenn an der anderen Buchung eine Änderung verloren geht; gleiche Kennungen sagen dazu nichts.
+	 */
 	@Test
 	void differentBookingIdsCompareWholeList() {
 		String base = booking("y", pay("v1", 1));
+		String sold = booking("b", pay("v1", 1));
 
-		// die gleiche Zahlung wie in der Basis ist an der anderen Buchung nicht "unverändert"
-		assertWholeListDisputed(base, booking("b", pay("v1", 1)), booking("y", pay("v1", 1), pay("t", 2)));
-		assertWholeListDisputed(base, booking("y", pay("v1", 1), pay("t", 2)), booking("b", pay("v1", 1)));
-		// auch untereinander nicht
-		assertWholeListDisputed(null, booking("b", pay("v1", 1)), booking("y", pay("v1", 1)));
-		assertWholeListDisputed(base, booking("b", pay("v1", 1), pay("m", 2)), booking("c", pay("v1", 3)));
+		// die weichende Seite hat die Zahlungen der Buchung der Basis geändert: ergänzt, geändert, entfernt
+		for (String changed : List.of(booking("y", pay("v1", 1), pay("t", 2)), booking("y", pay("v1", 2)), booking("y"))) {
+			assertWholeListDisputed(sold, base, sold, changed);
+			assertWholeListDisputed(sold, base, changed, sold);
+		}
+		// die weichende Seite ist eine neue Buchung mit Zahlungen
+		assertWholeListDisputed(base, null, sold, base);
+		assertWholeListDisputed(booking("c", pay("v1", 3)), base, booking("b", pay("v1", 1), pay("m", 2)),
+				booking("c", pay("v1", 3)));
+		assertWholeListDisputed(booking("c"), base, sold, booking("c"));
+	}
+
+	/** Eine Zahlung, die nur an der weichenden Buchung steht, kommt nicht an die geltende ohne Zahlungen. */
+	@Test
+	void paymentsNeverMoveToAnotherBooking() {
+		assertWholeListDisputed(paid(), booking("x"), booking("x", pay("y", 1)), paid());
+		assertWholeListDisputed(paid(), booking("x"), paid(), booking("x", pay("y", 1)));
 	}
 
 	/** Eine Seite, die die Buchung der Basis unverändert trägt, hat die Zahlungen nicht geändert, wie bei jeder Gruppe. */
@@ -440,9 +456,11 @@ class FieldMergeTest {
 
 		assertPayments(other, base, other, base);
 		assertPayments(other, base, base, other);
+		assertPayments(booking("b"), base, booking("b"), base);
+		assertPayments(booking("b"), base, base, booking("b"));
 	}
 
-	/** Ohne Zahlungen gibt es nichts zu verwechseln: Zwei leere oder fehlende Listen sind auch an fremden Buchungen gleich. */
+	/** Eine weichende Buchung ohne Zahlungen verliert keine; eine leere Liste zählt wie eine fehlende. */
 	@Test
 	void emptyListsAreEqualAcrossBookings() {
 		String empty = "{\"id\":\"c\",\"payments\":[]}";
@@ -450,7 +468,16 @@ class FieldMergeTest {
 		assertMerged(paid(pay("t", 2)), booking("x"), paid(), paid(pay("t", 2)));
 		assertPayments(booking("y"), booking("x"), paid(), booking("y"));
 		assertPayments(booking("y", pay("t", 2)), booking("x"), empty, booking("y", pay("t", 2)));
-		assertPayments(booking("y", pay("m", 2)), empty, booking("y", pay("m", 2)), booking("x"));
+		assertPayments(booking("y", pay("m", 2)), empty, booking("y", pay("m", 2)), booking("c"));
+	}
+
+	/** Ohne lesbare Kennung lässt sich nicht sagen, wessen Zahlungen es sind: strittig, "Deren" gilt, auch bei gleichen. */
+	@Test
+	void paymentsWithoutAReadableIdStayDisputed() {
+		String nameless = "{\"payments\":[" + pay("v1", 1) + "]}";
+
+		assertWholeListDisputed(nameless, null, nameless, nameless);
+		assertPayments("{}", paid(pay("v1", 1)), paid(pay("v1", 1)), "{}");
 	}
 
 	/** In Inhalten, die keine Buchung sind, ist ein Feld {@code payments} ein unbekanntes Feld wie jedes andere. */

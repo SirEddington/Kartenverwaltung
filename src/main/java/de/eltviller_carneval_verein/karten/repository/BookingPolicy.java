@@ -63,6 +63,8 @@ public final class BookingPolicy implements ConflictPolicy {
 	static final List<String> PLACE = List.of(SEAT_ID, ROW_LABEL, TABLE_NUMBER, SEAT_NUMBER);
 	/** Die Feldgruppe "Platz". */
 	static final String PLACE_GROUP = "place";
+	/** Die Feldgruppe der Zahlungen. */
+	private static final String PAYMENT_GROUP = "payment";
 
 	@Override
 	public Resolution resolve(ConflictInput given) {
@@ -226,6 +228,10 @@ public final class BookingPolicy implements ConflictPolicy {
 	 * "Meine" UNMERGED. Nur für eine Buchung, die dieser Rechner hier selbst hingesetzt hat
 	 * ({@link BookingTrail#placedByOwn}): Ist "Meine" eine verlorene Auflösung, trägt sie sonst die Buchung der anderen
 	 * Seite, und die lebte "ohne Platz" wieder auf, obwohl jene sie inzwischen ersetzt hat; dann bleibt "Deren".</li>
+	 * <li>Beide Seiten tragen hier dieselbe neue Buchung: "Deren". Hat dieser Rechner sie hier selbst hingesetzt
+	 * ({@link BookingTrail#placedByOwn}), kommen die Zahlungen von "Meine" dazu ({@link #withPaymentsOfMine}, KARV-199); eine
+	 * Zahlung, die beide verschieden tragen, steht im Vermerk FIELDS. Aus einer verlorenen Auflösung kommen sie nicht dazu:
+	 * Eine Zahlung, die die andere Seite inzwischen entfernt hat, lebte sonst wieder auf.</li>
 	 * </ul>
 	 */
 	private static Resolution undecided(ConflictInput input, Set<String> decided) {
@@ -245,10 +251,25 @@ public final class BookingPolicy implements ConflictPolicy {
 			return PolicyRules.isReadable(input, mine) ? new Resolution(mine.payload(), false, List.of(), null)
 					: unmergedWithout(input, withoutMine);
 		}
-		if (mineId.equals(idOf(theirs)) || !BookingTrail.placedByOwn(input, mineId)) {
+		if (!BookingTrail.placedByOwn(input, mineId)) {
 			return withoutMine;
 		}
+		if (mineId.equals(idOf(theirs))) {
+			return PolicyRules.isReadable(input, mine) && PolicyRules.isReadable(input, theirs) ? withPaymentsOfMine(input)
+					: withoutMine;
+		}
 		return PolicyRules.isReadable(input, mine) ? doubleSale(input, mineId) : unmergedWithout(input, withoutMine);
+	}
+
+	/**
+	 * "Deren" mit den Zahlungen beider Seiten, die dieselbe Buchung tragen (KARV-199): verglichen je Zahlung ohne Basis,
+	 * denn die Basis war eine andere Buchung. Alle übrigen Felder bleiben "Deren", auch wenn "Meine" abweicht.
+	 */
+	private static Resolution withPaymentsOfMine(ConflictInput input) {
+		ObjectNode theirs = input.theirs().payload();
+		ObjectNode mine = theirs.deepCopy();
+		FieldMerge.copyFields(mine, input.mine().payload(), FieldGroups.booking().get(PAYMENT_GROUP));
+		return PolicyRules.fromMerge(input, FieldGroups.booking(), mergeBooking(null, mine, theirs));
 	}
 
 	/**
@@ -276,7 +297,8 @@ public final class BookingPolicy implements ConflictPolicy {
 	 * weiterführte, als Konflikt gegen sich selbst, und das Ergebnis hinge davon ab, wer auflöst. Die andere Seite gilt dann
 	 * in einer Feldgruppe nur als geändert, wenn sie sich von ihrer Basis und von der Auflösung unterscheidet: Was ihr fehlt,
 	 * weil sie älter ist als die Auflösung, hat sie nicht zurückgesetzt. Bauen beide auf verschiedenen Auflösungen auf,
-	 * oder keine, bleibt es beim Vergleich gegen die Basis der Eingabe.
+	 * oder keine, bleibt es beim Vergleich gegen die Basis der Eingabe. Das gilt auch für die Zahlungen, wenn beide Seiten
+	 * noch die Buchung der Basis tragen, die Auflösung aber eine andere ({@link #withPaymentsOfBase}).
 	 */
 	private static FieldMerge.Result ruleFour(ConflictInput input) {
 		ObjectNode base = PolicyRules.basePayload(input);
@@ -293,12 +315,26 @@ public final class BookingPolicy implements ConflictPolicy {
 			return mergeBooking(base, mine, theirs);
 		}
 		ObjectNode resolved = after.payload();
+		if (bookingId.equals(idOf(input.mine())) && !bookingId.equals(idOf(after))) {
+			resolved = withPaymentsOfBase(resolved, base);
+		}
 		if (own == null) {
 			mine = unchangedTaken(mine, base, resolved);
 		} else if (foreign == null) {
 			theirs = unchangedTaken(theirs, base, resolved);
 		}
 		return mergeBooking(resolved, mine, theirs);
+	}
+
+	/**
+	 * Eine Kopie von {@code resolved} mit Buchungs-ID und Zahlungen von {@code base} (KARV-199): Eine Auflösung, die eine
+	 * andere Buchung auf den Sitz setzte, sagt über die Zahlungen an der Buchung der Basis nichts.
+	 */
+	private static ObjectNode withPaymentsOfBase(ObjectNode resolved, ObjectNode base) {
+		ObjectNode copy = resolved.deepCopy();
+		FieldMerge.copyFields(copy, base, List.of(ConflictInput.BOOKING_ID));
+		FieldMerge.copyFields(copy, base, FieldGroups.booking().get(PAYMENT_GROUP));
+		return copy;
 	}
 
 	/**
