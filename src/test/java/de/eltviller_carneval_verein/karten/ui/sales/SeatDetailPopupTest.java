@@ -20,6 +20,7 @@ import de.eltviller_carneval_verein.karten.model.PaymentStatus;
 import de.eltviller_carneval_verein.karten.model.Presentation;
 import de.eltviller_carneval_verein.karten.ui.StatusLabel;
 import de.eltviller_carneval_verein.karten.ui.StatusMessage;
+import de.eltviller_carneval_verein.karten.util.PaymentState;
 import javafx.application.Platform;
 import javafx.scene.Node;
 import javafx.scene.Parent;
@@ -242,6 +243,40 @@ class SeatDetailPopupTest {
 
 		assertTrue(seats.stream().allMatch(Booking::isPaid));
 		assertEquals(List.of("CASH 500 " + LocalDate.now(), "CARD 1000 " + LocalDate.now()), payments(seats.get(3)));
+	}
+
+	/** Kommt der Standardpreis eines anderen Rechners an, ohne dass jemand tippt, gilt weiter, was der Dialog zeigt. */
+	@Test
+	void resultMatchesTheShownStateWhenTheStandardPriceChanges() throws Exception {
+		presentation.setPrice(1500);
+		Booking booking = places.booking(presentation, "A", 1, 1);
+		booking.setLastName("Müller");
+		onFx(() -> {
+			try (Dialog dialog = new Dialog(List.of(booking), true)) {
+				dialog.press("Zahlung hinzufügen");
+				assertTrue(dialog.shows("Bezahlt"));
+				presentation.setPrice(2000);
+				dialog.press("Anwenden");
+				assertFalse(dialog.open());
+			}
+		});
+
+		assertEquals("Bezahlt", PaymentState.text(booking));
+	}
+
+	@Test
+	void sameSeatOnTwoEveningsNamesTheEvening() throws Exception {
+		Booking friday = seat(3, 2000);
+		Booking saturday = places.booking(new Event().addPresentation("Samstag"), "A", 1, 3);
+		saturday.setPrice(1500);
+		friday.setId("a");
+		saturday.setId("b");
+		onFx(() -> {
+			try (Dialog dialog = new Dialog(List.of(friday, saturday), true)) {
+				dialog.press("Zahlung hinzufügen");
+				assertTrue(dialog.shows("Freitag, A1-3 Bar 20,00 · Samstag, A1-3 Bar 15,00"));
+			}
+		});
 	}
 
 	@Test

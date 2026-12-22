@@ -11,6 +11,7 @@ import java.time.LocalDate;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
+import java.util.stream.Stream;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -159,7 +160,7 @@ class PaymentsTest {
 	void planFourSeatsCash50Card10() {
 		List<Booking> seats = fourSeats();
 		Payments.Plan plan = Payments.plan(seats, List.of(entry(PaymentStatus.CASH, 5000), entry(PaymentStatus.CARD, 1000)),
-				Booking::getEffectivePrice);
+				Booking::getOpenCents);
 		assertFalse(plan.exceedsOpen());
 		assertEquals(6000, plan.openCents());
 		assertEquals(6000, plan.enteredCents());
@@ -187,7 +188,7 @@ class PaymentsTest {
 	@Test
 	void planCash50LeavesLastOpen() {
 		List<Booking> seats = fourSeats();
-		Payments.Plan plan = Payments.plan(seats, List.of(entry(PaymentStatus.CASH, 5000)), Booking::getEffectivePrice);
+		Payments.Plan plan = Payments.plan(seats, List.of(entry(PaymentStatus.CASH, 5000)), Booking::getOpenCents);
 		assertFalse(plan.exceedsOpen());
 		assertEquals(4, plan.shares().size());
 		assertShare(plan.shares().get(3), seats.get(3), PaymentStatus.CASH, 500);
@@ -198,7 +199,7 @@ class PaymentsTest {
 	@Test
 	void planRejectsMoreThanOpen() {
 		List<Booking> seats = fourSeats();
-		Payments.Plan plan = Payments.plan(seats, List.of(entry(PaymentStatus.CASH, 6001)), Booking::getEffectivePrice);
+		Payments.Plan plan = Payments.plan(seats, List.of(entry(PaymentStatus.CASH, 6001)), Booking::getOpenCents);
 		assertTrue(plan.exceedsOpen());
 		assertEquals(6000, plan.openCents());
 		assertEquals(6001, plan.enteredCents());
@@ -214,7 +215,7 @@ class PaymentsTest {
 		List<Booking> seats = fourSeats();
 		for (int amount : new int[] { 0, -500 }) {
 			assertThrows(IllegalArgumentException.class, () -> Payments.plan(seats,
-					List.of(entry(PaymentStatus.CASH, 6500), entry(PaymentStatus.CARD, amount)), Booking::getEffectivePrice));
+					List.of(entry(PaymentStatus.CASH, 6500), entry(PaymentStatus.CARD, amount)), Booking::getOpenCents));
 		}
 	}
 
@@ -229,7 +230,7 @@ class PaymentsTest {
 		Payments.add(partial, PaymentStatus.CARD, 500, TODAY);
 
 		Payments.Plan plan = Payments.plan(List.of(paid, refundDue, open, partial), List.of(entry(PaymentStatus.CASH, 2500)),
-				Booking::getEffectivePrice);
+				Booking::getOpenCents);
 		assertEquals(2500, plan.openCents());
 		assertEquals(2, plan.shares().size());
 		assertShare(plan.shares().get(0), open, PaymentStatus.CASH, 1500);
@@ -238,28 +239,34 @@ class PaymentsTest {
 	}
 
 	@Test
-	void planPutsSeatlessLast() {
+	void distributionOrderPutsSeatlessLast() {
 		Booking seatless = presentation.addBooking();
 		seatless.setLastName("Ohne");
 		Booking late = seat("B", 1, 1);
 		Booking early = seat("A", 1, 1);
-		Payments.Plan plan = Payments.plan(List.of(seatless, late, early), List.of(entry(PaymentStatus.CASH, 4500)),
-				Booking::getEffectivePrice);
-		assertEquals(List.of(early, late, seatless), plan.shares().stream().map(Payments.Share::booking).toList());
+		assertEquals(List.of(early, late, seatless), Stream.of(seatless, late, early).sorted(Payments.DISTRIBUTION_ORDER).toList());
+	}
+
+	/** Die Reihenfolge steht beim Aufrufer fest: Sie darf sich zwischen Vorschau und Übernehmen nicht ändern. */
+	@Test
+	void planKeepsTheGivenOrder() {
+		Booking late = seat("B", 1, 1);
+		Booking early = seat("A", 1, 1);
+		Payments.Plan plan = Payments.plan(List.of(late, early), List.of(entry(PaymentStatus.CASH, 3000)), Booking::getOpenCents);
+		assertEquals(List.of(late, early), plan.shares().stream().map(Payments.Share::booking).toList());
 	}
 
 	@Test
-	void planOrdersSamePlaceById() {
+	void distributionOrderTakesSamePlaceById() {
 		Booking one = seat("A", 1, 1);
 		Booking two = seat("A", 1, 1);
 		one.setId("b");
 		two.setId("a");
-		Payments.Plan plan = Payments.plan(List.of(one, two), List.of(entry(PaymentStatus.CASH, 3000)), Booking::getEffectivePrice);
-		assertEquals(List.of(two, one), plan.shares().stream().map(Payments.Share::booking).toList());
+		assertEquals(List.of(two, one), Stream.of(one, two).sorted(Payments.DISTRIBUTION_ORDER).toList());
 	}
 
 	@Test
-	void planUsesPriceOfSameStep() {
+	void planUsesTheOpenRestOfTheCaller() {
 		List<Booking> seats = fourSeats();
 		Payments.Plan plan = Payments.plan(seats, List.of(entry(PaymentStatus.CASH, 5000)), booking -> 2000);
 		assertEquals(8000, plan.openCents());
@@ -275,7 +282,7 @@ class PaymentsTest {
 	void applyGivesEachShareOwnId() {
 		List<Booking> seats = fourSeats();
 		Payments.apply(Payments.plan(seats, List.of(entry(PaymentStatus.CASH, 5000), entry(PaymentStatus.CARD, 1000)),
-				Booking::getEffectivePrice));
+				Booking::getOpenCents));
 		Set<String> ids = new HashSet<>();
 		int count = 0;
 		for (Booking seat : seats) {

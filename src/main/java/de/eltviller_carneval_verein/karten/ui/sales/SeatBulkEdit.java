@@ -1,6 +1,8 @@
 package de.eltviller_carneval_verein.karten.ui.sales;
 
 import java.time.LocalDate;
+import java.util.ArrayList;
+import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -11,6 +13,7 @@ import java.util.function.Function;
 
 import de.eltviller_carneval_verein.karten.model.Booking;
 import de.eltviller_carneval_verein.karten.model.BookingCancellation;
+import de.eltviller_carneval_verein.karten.model.Presentation;
 import de.eltviller_carneval_verein.karten.model.SaleDates;
 
 /**
@@ -44,6 +47,11 @@ public final class SeatBulkEdit {
 	 * (KARV-121); sonst die Buchung selbst.
 	 */
 	private final List<Booking> shown;
+	/**
+	 * Der Preis beim Öffnen je Buchung zum Standardpreis der Vorstellung. Der kann sich ändern, solange der Dialog offen ist
+	 * (Stand eines anderen Rechners); im Dialog gilt weiter der gezeigte (siehe {@link #priceShown}).
+	 */
+	private final Map<Booking, Integer> standardPrices = new IdentityHashMap<>();
 	/** Ob schon übernommen ist (siehe {@link #apply(LocalDate)}). */
 	private boolean applied;
 
@@ -58,7 +66,9 @@ public final class SeatBulkEdit {
 		reservationDate = new Field<>(Booking::getReservationDate, Booking::setReservationDate, null);
 		collectionDate = new Field<>(Booking::getCollectionDate, Booking::setCollectionDate, null);
 		fields = List.of(lastName, firstName, price, collected, comment, reservationDate, collectionDate);
-		payments = new PaymentEdit(this.bookings);
+		this.bookings.stream().filter(booking -> booking.getPrice() == null)
+				.forEach(booking -> standardPrices.put(booking, booking.getEffectivePrice()));
+		payments = new PaymentEdit(this.bookings, this::priceShown);
 	}
 
 	/** Textfelder: Kein Text ({@code null}) und leerer Text gelten als gleicher Wert. */
@@ -144,7 +154,12 @@ public final class SeatBulkEdit {
 
 	/** Der effektive Preis der Buchung nach dem Übernehmen. */
 	private int priceAfter(Booking booking) {
-		return price.valueAfter(booking);
+		return price.changed() ? price.pending : priceShown(booking);
+	}
+
+	/** Der effektive Preis ohne Eingabe im Dialog; zum Standardpreis der vom Öffnen. */
+	private int priceShown(Booking booking) {
+		return booking.getPrice() == null ? standardPrices.getOrDefault(booking, booking.getEffectivePrice()) : booking.getEffectivePrice();
 	}
 	// <-- Zahlungen
 
@@ -204,15 +219,32 @@ public final class SeatBulkEdit {
 		change(bookings, today);
 	}
 
-	/** Überträgt die Eingaben auf {@code targets}: die Buchungen selbst oder Kopien für die Rückfrage. */
+	/**
+	 * Überträgt die Eingaben auf {@code targets}: die Buchungen selbst oder Kopien für die Rückfrage, an denselben Stellen.
+	 *
+	 * <p>
+	 * Hat sich der Standardpreis seit dem Öffnen geändert, bekommt eine Buchung zum Standardpreis zuerst den gezeigten als
+	 * Einzelpreis, wie {@link Presentation#changePrice} es beim Ändern tut. So rechnen Zahlungen ohne Betrag und die
+	 * Verteilung mit den Zahlen, die der Dialog zeigt. Eine danach leere Buchung folgt wie dort dem neuen Preis.
+	 */
 	private void change(List<Booking> targets, LocalDate today) {
-		for (Booking booking : targets) {
+		List<Booking> held = new ArrayList<>();
+		for (int i = 0; i < targets.size(); i++) {
+			Booking booking = targets.get(i);
+			int shownPrice = priceShown(bookings.get(i));
+			if (booking.getPrice() == null && booking.getEffectivePrice() != shownPrice) {
+				booking.setPrice(shownPrice);
+				held.add(booking);
+			}
 			SaleDates.change(booking, target -> fields.forEach(field -> field.applyTo(target)), today);
 		}
 		if (isSingle()) {
 			payments.applyTo(targets.get(0));
 		} else {
 			payments.applyBulk(targets);
+		}
+		if (!price.changed()) {
+			held.stream().filter(booking -> !booking.hasData()).forEach(booking -> booking.setPrice(null));
 		}
 	}
 

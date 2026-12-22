@@ -140,33 +140,40 @@ public final class Payments {
 	}
 
 	/**
-	 * Verteilt die Zahlungen auf die Buchungen mit offenem Rest. Offen ist {@code price} minus gezahlt; Buchungen mit
-	 * offen {@code <= 0} bekommen nichts. Die Reihenfolge: zuerst Buchungen mit Sitz nach {@link Booking#PLACE_ORDER},
-	 * dann nach Kennung, danach die ohne Sitz nach Kennung. Jede Zahlung füllt die Reste der Reihe nach; reicht sie nicht,
-	 * setzt die nächste dort fort. Ändert nichts an den Buchungen.
+	 * Die Reihenfolge, in der Buchungen gemeinsame Zahlungen bekommen: zuerst die mit Sitz nach
+	 * {@link Booking#PLACE_ORDER}, bei gleichem Platz (etwa an mehreren Abenden) nach Kennung, danach die ohne Sitz nach
+	 * Kennung. Sie hängt an der Kennung, und die kann sich ändern ({@link Booking#clearLeftovers()}): Wer die Verteilung
+	 * erst zeigt und dann anwendet, sortiert einmal und behält diese Reihenfolge.
+	 */
+	public static final Comparator<Booking> DISTRIBUTION_ORDER = Comparator.comparing((Booking booking) -> booking.getSeatId() == null)
+			.thenComparing((a, b) -> a.getSeatId() != null && b.getSeatId() != null ? Booking.PLACE_ORDER.compare(a, b) : 0)
+			.thenComparing(Booking::getId);
+
+	/**
+	 * Verteilt die Zahlungen auf die Buchungen mit offenem Rest, in der Reihenfolge der Liste (siehe
+	 * {@link #DISTRIBUTION_ORDER}); Buchungen mit offen {@code <= 0} bekommen nichts. Jede Zahlung füllt die Reste der
+	 * Reihe nach; reicht sie nicht, setzt die nächste dort fort. Ändert nichts an den Buchungen.
 	 *
+	 * @param open der offene Rest je Buchung in Cent; {@link Booking#getOpenCents} oder der nach einer noch nicht
+	 *             übernommenen Preisänderung
 	 * @throws IllegalArgumentException bei einem Betrag {@code <= 0}: Eine Erstattung lässt sich nicht verteilen, und sie
 	 *                                  senkte die eingetragene Summe, gegen die {@link Plan#exceedsOpen()} prüft
 	 */
-	public static Plan plan(List<Booking> bookings, List<Entry> entries, ToIntFunction<Booking> price) {
+	public static Plan plan(List<Booking> bookings, List<Entry> entries, ToIntFunction<Booking> open) {
 		if (entries.stream().anyMatch(entry -> entry.amount() <= 0)) {
 			throw new IllegalArgumentException("Gemeinsam bezahlen geht nur mit Beträgen über 0.");
 		}
-		List<Booking> ordered = new ArrayList<>();
+		List<Booking> receiving = new ArrayList<>();
 		Map<Booking, Integer> rests = new IdentityHashMap<>();
 		long openCents = 0;
 		for (Booking booking : bookings) {
-			int open = price.applyAsInt(booking) - booking.getPaidCents();
-			if (open > 0) {
-				ordered.add(booking);
-				rests.put(booking, open);
-				openCents += open;
+			int rest = open.applyAsInt(booking);
+			if (rest > 0) {
+				receiving.add(booking);
+				rests.put(booking, rest);
+				openCents += rest;
 			}
 		}
-		Comparator<Booking> byId = Comparator.comparing(Booking::getId);
-		ordered.sort(Comparator.comparing((Booking booking) -> booking.getSeatId() == null)
-				.thenComparing((a, b) -> a.getSeatId() != null && b.getSeatId() != null ? Booking.PLACE_ORDER.compare(a, b) : 0)
-				.thenComparing(byId));
 
 		List<Share> shares = new ArrayList<>();
 		long enteredCents = 0;
@@ -174,8 +181,8 @@ public final class Payments {
 		for (Entry entry : entries) {
 			enteredCents += entry.amount();
 			int remaining = entry.amount();
-			while (remaining > 0 && next < ordered.size()) {
-				Booking booking = ordered.get(next);
+			while (remaining > 0 && next < receiving.size()) {
+				Booking booking = receiving.get(next);
 				int part = Math.min(remaining, rests.get(booking));
 				shares.add(new Share(booking, entry, part));
 				rests.merge(booking, -part, Integer::sum);

@@ -251,6 +251,162 @@ class SeatBulkEditTest {
 		assertTrue(seats.stream().noneMatch(Booking::hasPayments), "nur gefragt, nichts übernommen");
 	}
 
+	/** Eine Buchung auf Platz A1-3 mit Standardpreis; die Kennung entscheidet bei gleichem Platz die Reihenfolge. */
+	private Booking sameSeat(Presentation evening, int standardPrice, String id) {
+		evening.setPrice(standardPrice);
+		Booking booking = bookings.booking(evening, "A", 1, 3);
+		booking.setId(id);
+		return booking;
+	}
+
+	/**
+	 * Derselbe Platz an zwei Abenden: Die Reihenfolge steht beim Öffnen fest. Reste einer freien Buchung werden beim
+	 * Übernehmen verworfen, sie bekommt dabei eine neue Kennung. "!1" und "!2" liegen vor jeder neuen Kennung; eine beim
+	 * Übernehmen neu gebildete Reihenfolge fiele also immer auf.
+	 */
+	@Test
+	void sameSeatOnTwoEveningsIsPaidAsThePreviewSaid() {
+		for (boolean leftoverFirst : new boolean[] { true, false }) {
+			Event event = new Event();
+			Booking friday = sameSeat(event.addPresentation("Freitag"), 2000, "!1");
+			Booking saturday = sameSeat(event.addPresentation("Samstag"), 1500, "!2");
+			(leftoverFirst ? friday : saturday).setComment("alter Kommentar");
+			SeatBulkEdit edit = new SeatBulkEdit(List.of(saturday, friday));
+			enter(edit, PaymentStatus.CASH, "25");
+			assertEquals("Freitag, A1-3 Bar 20,00 · Samstag, A1-3 Bar 5,00", edit.paymentPreview());
+
+			edit.apply(TODAY);
+
+			assertEquals(List.of("CASH 2000 2026-10-20"), payments(friday), "Reste am Freitag: " + leftoverFirst);
+			assertEquals(List.of("CASH 500 2026-10-20"), payments(saturday), "Reste am Freitag: " + leftoverFirst);
+		}
+	}
+
+	/** Dasselbe mit zufälligen Kennungen, wie sie wirklich entstehen. */
+	@Test
+	void sameSeatOnTwoEveningsWithRandomIds() {
+		for (int run = 0; run < 200; run++) {
+			Event event = new Event();
+			Booking friday = sameSeat(event.addPresentation("Freitag"), 2000, null);
+			Booking saturday = sameSeat(event.addPresentation("Samstag"), 1500, null);
+			friday.setComment("alter Kommentar");
+			SeatBulkEdit edit = new SeatBulkEdit(List.of(friday, saturday));
+			enter(edit, PaymentStatus.CASH, "20");
+			String expected = edit.paymentPreview().startsWith("Freitag") ? "2000/0" : "500/1500";
+
+			edit.apply(TODAY);
+
+			assertEquals(expected, friday.getPaidCents() + "/" + saturday.getPaidCents(), "Lauf " + run);
+		}
+	}
+
+	@Test
+	void previewOfSeveralEveningsNamesThemForSeatlessBookingsToo() {
+		Event event = new Event();
+		Booking friday = sameSeat(event.addPresentation("Freitag"), 2000, "a");
+		Booking saturday = sameSeat(event.addPresentation("Samstag"), 1500, "b");
+		friday.setUnassigned(true);
+		SeatBulkEdit both = new SeatBulkEdit(List.of(friday, saturday));
+		enter(both, PaymentStatus.CASH, "35");
+		assertEquals("Freitag, Ohne Platz (bisher A1-3) Bar 20,00 · Samstag, A1-3 Bar 15,00", both.paymentPreview());
+
+		SeatBulkEdit onlySaturday = new SeatBulkEdit(List.of(saturday, bookings.booking(saturday.getParent(), "A", 1, 4)));
+		enter(onlySaturday, PaymentStatus.CASH, "30");
+		assertEquals("A1-3 Bar 15,00 · A1-4 Bar 15,00", onlySaturday.paymentPreview(), "eine Vorstellung: ohne ihren Namen");
+	}
+
+	/** Eine Buchung zum Standardpreis 15 €; mit {@code setPrice} kommt danach der Preis eines anderen Rechners an. */
+	private Booking standardSeat(int number, String lastName) {
+		presentation.setPrice(1500);
+		Booking booking = bookings.booking(presentation, 1, number);
+		booking.setLastName(lastName);
+		return booking;
+	}
+
+	private Booking standardSeatWithAmountlessPayment() {
+		Booking booking = standardSeat(1, "Meier");
+		booking.setPayments(List.of(new Payment(Payment.V1_ID, PaymentStatus.CASH, null, EARLIER)));
+		return booking;
+	}
+
+	@Test
+	void amountlessPaymentKeepsThePriceShownWhenBothPricesChange() {
+		for (int typed : new int[] { 1800, 2000 }) { // 20 € ist inzwischen der Standardpreis
+			Booking booking = standardSeatWithAmountlessPayment();
+			SeatBulkEdit edit = new SeatBulkEdit(List.of(booking));
+			presentation.setPrice(2000);
+			edit.price().change(typed);
+			String shown = edit.paymentState();
+			assertEquals(typed == 1800 ? "Noch 3,00 € offen" : "Noch 5,00 € offen", shown);
+
+			edit.apply(TODAY);
+
+			assertEquals(List.of("CASH 1500 2026-10-03"), payments(booking));
+			assertEquals(typed, booking.getEffectivePrice());
+			assertEquals(shown, PaymentState.text(booking));
+		}
+	}
+
+	/** Wer den Preis nicht anfasst, verkauft zu dem, den der Dialog zeigt, wie {@link Presentation#changePrice}. */
+	@Test
+	void untouchedPriceStaysAsShownWhenTheStandardPriceChanges() {
+		Booking amountless = standardSeatWithAmountlessPayment();
+		SeatBulkEdit first = new SeatBulkEdit(List.of(amountless));
+		String shown = first.paymentState();
+		presentation.setPrice(2000);
+		assertEquals("Bezahlt", shown);
+		assertEquals(shown, first.paymentState(), "auch nach dem nächsten Tippen");
+		first.payments().setMethod(0, PaymentStatus.CARD);
+		first.apply(TODAY);
+		assertEquals(List.of("CARD null 2026-10-03"), payments(amountless));
+		assertEquals(1500, amountless.getEffectivePrice());
+		assertEquals(shown, PaymentState.text(amountless));
+
+		Booking open = standardSeat(2, "Schulz");
+		SeatBulkEdit second = new SeatBulkEdit(List.of(open));
+		presentation.setPrice(2000);
+		second.addPayment(TODAY);
+		assertEquals("Bezahlt", second.paymentState());
+		second.apply(TODAY);
+		assertEquals(List.of("CASH 1500 2026-10-20"), payments(open));
+		assertEquals("Bezahlt", PaymentState.text(open));
+	}
+
+	@Test
+	void severalSeatsKeepTheShownNumbersWhenTheStandardPriceChanges() {
+		for (Integer typed : new Integer[] { null, 1800 }) {
+			Booking amountless = standardSeatWithAmountlessPayment();
+			Booking open = standardSeat(2, "Schulz");
+			Booking empty = standardSeat(3, null);
+			SeatBulkEdit edit = new SeatBulkEdit(List.of(amountless, open, empty));
+			presentation.setPrice(2000);
+			edit.price().change(typed);
+			assertEquals(typed == null ? "bezahlt 15,00 € von 45,00 €" : "bezahlt 15,00 € von 54,00 €", edit.paymentHeader());
+			assertEquals(typed == null ? 4500 : 5400, edit.totalCents());
+			enter(edit, PaymentStatus.CASH, "10");
+			assertEquals(typed == null ? "1-2 Bar 10,00" : "1-1 Bar 3,00 · 1-2 Bar 7,00", edit.paymentPreview());
+
+			edit.apply(TODAY);
+
+			assertEquals(1000, open.getPaidCents() + amountless.getPaidCents() - 1500);
+			assertEquals(typed == null ? 1000 : 700, open.getPaidCents());
+			assertEquals(typed == null ? 1500 : 1800, open.getEffectivePrice());
+			assertEquals(typed == null ? 2000 : 1800, empty.getEffectivePrice(), "ein leerer Sitz folgt dem Standardpreis");
+			assertNull(typed == null ? empty.getPrice() : null);
+		}
+	}
+
+	/** Ein Einzelpreis, der inzwischen in der Kartentabelle geändert wurde, wird nicht zurückgesetzt. */
+	@Test
+	void singlePriceChangedMeanwhileIsKept() {
+		Booking booking = standardSeat(1, "Meier");
+		SeatBulkEdit edit = new SeatBulkEdit(List.of(booking));
+		booking.setPrice(1700);
+		edit.firstName().change("Anna");
+		edit.apply(TODAY);
+		assertEquals(1700, booking.getEffectivePrice());
+	}
+
 	@Test
 	void commonValueIsPresentWhenAllSeatsAgree() {
 		SeatBulkEdit edit = new SeatBulkEdit(List.of(seat(1, "Meier", 1000), seat(2, "Meier", 1000)));

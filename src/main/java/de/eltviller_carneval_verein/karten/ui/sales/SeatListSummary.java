@@ -93,7 +93,8 @@ public final class SeatListSummary {
 		return grouped;
 	}
 
-	private static String nameOf(Presentation presentation) {
+	/** Der Name der Vorstellung, wie er vor ihren Plätzen steht; leer ohne Vorstellung oder Namen. */
+	static String nameOf(Presentation presentation) {
 		return presentation == null || presentation.getName() == null ? "" : presentation.getName();
 	}
 

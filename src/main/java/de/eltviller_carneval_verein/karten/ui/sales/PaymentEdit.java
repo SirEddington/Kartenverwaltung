@@ -2,6 +2,7 @@ package de.eltviller_carneval_verein.karten.ui.sales;
 
 import java.time.LocalDate;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -35,6 +36,7 @@ import de.eltviller_carneval_verein.karten.validation.ValidationIssue;
  *
  * <p>
  * Den Preis je Buchung nach dem Übernehmen gibt der Aufrufer mit, denn er kann im selben Schritt geändert werden.
+ * Vorschau und Übernehmen verteilen in derselben Reihenfolge; sie steht beim Öffnen fest.
  */
 public final class PaymentEdit {
 
@@ -55,16 +57,28 @@ public final class PaymentEdit {
 
 	private final List<Booking> bookings;
 	private final boolean single;
-	/** Bei einem Sitz der geltende Preis beim Öffnen: der Betrag einer Zahlung ohne Betrag. */
+	private final boolean severalPresentations;
+	/** Der gezeigte Preis je Buchung vor einer Änderung im Dialog: der Betrag einer Zahlung ohne Betrag. */
+	private final ToIntFunction<Booking> priceShown;
+	/**
+	 * Bei mehreren Sitzen die Reihenfolge der Verteilung ({@link Payments#DISTRIBUTION_ORDER}) als Stellen in
+	 * {@code bookings}. Beim Übernehmen darf sie nicht neu entstehen: Eine freie Buchung mit Resten bekommt dabei eine neue
+	 * Kennung.
+	 */
+	private final List<Integer> order;
+	/** Bei einem Sitz der gezeigte Preis beim Öffnen. */
 	private final int priceBefore;
 	/** Bei einem Sitz die Zahlungen beim Öffnen, je Kennung. */
 	private final Map<String, Payment> before = new LinkedHashMap<>();
 	private final List<Row> rows = new ArrayList<>();
 
-	PaymentEdit(List<Booking> bookings) {
+	PaymentEdit(List<Booking> bookings, ToIntFunction<Booking> priceShown) {
 		this.bookings = List.copyOf(bookings);
+		this.priceShown = priceShown;
 		single = bookings.size() == 1;
-		priceBefore = single ? bookings.get(0).getEffectivePrice() : 0;
+		severalPresentations = bookings.stream().map(Booking::getParent).distinct().count() > 1;
+		order = IntStream.range(0, bookings.size()).boxed().sorted(Comparator.comparing(bookings::get, Payments.DISTRIBUTION_ORDER)).toList();
+		priceBefore = single ? priceShown.applyAsInt(bookings.get(0)) : 0;
 		if (single) {
 			bookings.get(0).getPayments().forEach(payment -> before.put(payment.getId(), payment));
 			rows.addAll(rowsBefore());
@@ -172,8 +186,14 @@ public final class PaymentEdit {
 
 	/** "bezahlt X von Y": was schon gezahlt ist und die Summe der Preise, ohne die neuen Zeilen. */
 	public String header(ToIntFunction<Booking> price) {
-		return "bezahlt " + MoneyFormat.formatCents(bookings.stream().mapToLong(Booking::getPaidCents).sum()) + " von "
+		return "bezahlt " + MoneyFormat.formatCents(bookings.stream().mapToLong(this::paidShown).sum()) + " von "
 				+ MoneyFormat.formatCents(bookings.stream().mapToLong(price::applyAsInt).sum());
+	}
+
+	/** Gezahlt wie {@link Booking#getPaidCents()}, eine Zahlung ohne Betrag aber mit dem gezeigten Preis. */
+	private int paidShown(Booking booking) {
+		return booking.getPayments().stream()
+				.mapToInt(payment -> payment.getAmount() != null ? payment.getAmount() : priceShown.applyAsInt(booking)).sum();
 	}
 
 	/** Die offenen Reste über 0 abzüglich der neuen Zeilen, mindestens 0. */
@@ -191,10 +211,14 @@ public final class PaymentEdit {
 				.collect(Collectors.joining(" + "))).collect(Collectors.joining(" · "));
 	}
 
-	/** Der Platz in Kurzform: Tisch und Sitz ("A3-2"). */
-	private static String place(Booking booking) {
+	/**
+	 * Der Platz in Kurzform: Tisch und Sitz ("A3-2"), bei Buchungen aus mehreren Vorstellungen mit deren Namen davor wie in
+	 * {@link SeatListSummary#tooltip} ("Freitag, A3-2"), denn denselben Platz gibt es an jedem Abend.
+	 */
+	private String place(Booking booking) {
 		String place = TableLabel.placeOf(booking) + "-" + booking.getSeatNumber();
-		return booking.isUnassigned() ? EntityLabels.UNASSIGNED_TEXT + " (bisher " + place + ")" : place;
+		String named = booking.isUnassigned() ? EntityLabels.UNASSIGNED_TEXT + " (bisher " + place + ")" : place;
+		return severalPresentations ? SeatListSummary.nameOf(booking.getParent()) + ", " + named : named;
 	}
 
 	/** Die Meldung, wenn bei mehreren Sitzen mehr eingetragen als offen ist; bei einem Sitz ist das erlaubt. */
@@ -208,7 +232,12 @@ public final class PaymentEdit {
 
 	/** Verteilt die Zeilen mit einem Betrag über 0; die übrigen sind Fehler ({@link #rowError}) und zählen nicht. */
 	private Payments.Plan plan(ToIntFunction<Booking> price) {
-		return Payments.plan(bookings, entries(), price);
+		return Payments.plan(inOrder(bookings), entries(), booking -> price.applyAsInt(booking) - paidShown(booking));
+	}
+
+	/** Die Buchungen oder ihre Kopien (gleiche Stellen wie {@code bookings}) in der beim Öffnen festgelegten Reihenfolge. */
+	private List<Booking> inOrder(List<Booking> targets) {
+		return order.stream().map(targets::get).toList();
 	}
 
 	private List<Payments.Entry> entries() {
@@ -252,9 +281,12 @@ public final class PaymentEdit {
 				now -> Payments.change(booking, row.id(), row.method(), row.amountEdited() ? row.amount() : now.getAmount(), row.date()));
 	}
 
-	/** Verteilt die Zeilen auf die Buchungen (oder Kopien davon), deren übrige Felder schon übernommen sind. */
+	/**
+	 * Verteilt die Zeilen auf die Buchungen (oder Kopien davon, an denselben Stellen), deren übrige Felder schon übernommen
+	 * sind.
+	 */
 	void applyBulk(List<Booking> targets) {
-		Payments.apply(Payments.plan(targets, entries(), Booking::getEffectivePrice));
+		Payments.apply(Payments.plan(inOrder(targets), entries(), Booking::getOpenCents));
 	}
 
 	private long enteredCents() {

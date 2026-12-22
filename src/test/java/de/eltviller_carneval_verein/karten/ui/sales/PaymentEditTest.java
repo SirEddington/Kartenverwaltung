@@ -51,7 +51,11 @@ class PaymentEditTest {
 	}
 
 	private static PaymentEdit single(Booking booking) {
-		return new PaymentEdit(List.of(booking));
+		return edit(List.of(booking));
+	}
+
+	private static PaymentEdit edit(List<Booking> bookings) {
+		return new PaymentEdit(bookings, Booking::getEffectivePrice);
 	}
 
 	private static void enter(PaymentEdit edit, PaymentStatus method, String amount) {
@@ -254,7 +258,7 @@ class PaymentEditTest {
 	void bulkHeaderAndSuggestion() {
 		List<Booking> seats = fourSeats();
 		Payments.add(seats.get(0), PaymentStatus.CARD, 1500, DAY);
-		PaymentEdit edit = new PaymentEdit(seats);
+		PaymentEdit edit = edit(seats);
 
 		assertEquals(List.of(), edit.rows(), "vorhandene Zahlungen stehen nicht in der Tabelle");
 		assertEquals("bezahlt 15,00 € von 60,00 €", edit.header(Booking::getEffectivePrice));
@@ -270,13 +274,13 @@ class PaymentEditTest {
 	void bulkSuggestionIgnoresRefunds() {
 		List<Booking> seats = fourSeats();
 		Payments.add(seats.get(0), PaymentStatus.CARD, 2000, DAY);
-		assertEquals(4500, new PaymentEdit(seats).suggestionBulk(Booking::getEffectivePrice));
+		assertEquals(4500, edit(seats).suggestionBulk(Booking::getEffectivePrice));
 	}
 
 	@Test
 	void bulkPreviewText() {
 		List<Booking> seats = fourSeats();
-		PaymentEdit edit = new PaymentEdit(seats);
+		PaymentEdit edit = edit(seats);
 		assertEquals("", edit.preview(Booking::getEffectivePrice));
 
 		enter(edit, PaymentStatus.CASH, "50");
@@ -295,14 +299,14 @@ class PaymentEditTest {
 	void bulkPreviewNamesSeatlessBookings() {
 		Booking seatless = seat(2, 1500);
 		seatless.setUnassigned(true);
-		PaymentEdit edit = new PaymentEdit(List.of(seatless, seat(3, 1500)));
+		PaymentEdit edit = edit(List.of(seatless, seat(3, 1500)));
 		enter(edit, PaymentStatus.CASH, "30");
 		assertEquals("Ohne Platz (bisher A1-2) Bar 15,00 · A1-3 Bar 15,00", edit.preview(Booking::getEffectivePrice));
 	}
 
 	@Test
 	void bulkRejectsMoreThanOpen() {
-		PaymentEdit edit = new PaymentEdit(fourSeats());
+		PaymentEdit edit = edit(fourSeats());
 		enter(edit, PaymentStatus.CASH, "50");
 		enter(edit, PaymentStatus.CARD, "10,01");
 		assertEquals(Optional.of("Es sind nur 60,00 € offen."), edit.applyError(Booking::getEffectivePrice));
@@ -310,7 +314,7 @@ class PaymentEditTest {
 
 	@Test
 	void bulkRejectsZeroEmptyAndNegative() {
-		PaymentEdit edit = new PaymentEdit(fourSeats());
+		PaymentEdit edit = edit(fourSeats());
 		enter(edit, PaymentStatus.CASH, "");
 		assertEquals("INP-005", errorCode(edit, 0));
 		edit.setAmountText(0, "0");
@@ -325,7 +329,7 @@ class PaymentEditTest {
 	void bulkUsesPriceChangedInDialog() {
 		List<Booking> seats = fourSeats();
 		Payments.add(seats.get(0), PaymentStatus.CARD, 1500, DAY);
-		PaymentEdit edit = new PaymentEdit(seats);
+		PaymentEdit edit = edit(seats);
 		assertEquals("bezahlt 15,00 € von 80,00 €", edit.header(booking -> 2000));
 		assertEquals(6500, edit.suggestionBulk(booking -> 2000));
 		enter(edit, PaymentStatus.CASH, "25");
@@ -335,7 +339,7 @@ class PaymentEditTest {
 	@Test
 	void bulkAmountAboveMaxPriceAllowed() {
 		List<Booking> seats = List.of(seat(1, 80_000), seat(2, 80_000));
-		PaymentEdit edit = new PaymentEdit(seats);
+		PaymentEdit edit = edit(seats);
 		enter(edit, PaymentStatus.CASH, "1600");
 		assertNull(errorCode(edit, 0));
 		assertEquals(Optional.empty(), edit.applyError(Booking::getEffectivePrice));
