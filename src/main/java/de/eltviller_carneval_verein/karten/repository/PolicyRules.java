@@ -152,12 +152,12 @@ final class PolicyRules {
 
 	/**
 	 * Die Version, die zuletzt einen gewinnenden Wert der strittigen Gruppen eingebracht hat
-	 * ({@link FieldMerge#introducedByConflict}); gibt es keine, {@code fallback}.
+	 * ({@link FieldMerge#introducedByConflict}); gibt es keine, {@code theirs}.
 	 */
 	static Version introducerOr(List<Version> chainSinceBase, Map<String, List<String>> groups,
-			List<FieldConflict> conflicts, Version fallback) {
-		Version introducer = FieldMerge.introducedByConflict(chainSinceBase, groups, conflicts);
-		return introducer != null ? introducer : fallback;
+			List<FieldConflict> conflicts, Version theirs) {
+		Version introducer = FieldMerge.introducedByConflict(chainSinceBase, groups, conflicts, theirs.payload());
+		return introducer != null ? introducer : theirs;
 	}
 
 	/**

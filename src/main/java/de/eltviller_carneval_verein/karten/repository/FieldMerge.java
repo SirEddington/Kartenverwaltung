@@ -50,8 +50,15 @@ final class FieldMerge {
 	 * <p>
 	 * Ausnahme ist die Liste der Zahlungen ({@link FieldGroups#listKey}, KARV-199): Haben beide Seiten sie verschieden
 	 * geändert, gilt dieselbe Regel je Zahlung statt für die Liste ({@link #mergeEntries}); strittig ist dann nur die
-	 * einzelne Zahlung, als Gruppe {@link FieldGroups#entryGroup}. Nur zwischen Ständen derselben Buchung: Die Kennung
-	 * {@code v1} hat jede umgewandelte Buchung.
+	 * einzelne Zahlung, als Gruppe {@link FieldGroups#entryGroup}. Zahlungen verschiedener Buchungen gelten nie als
+	 * gleich, denn die Kennung {@code v1} hat jede umgewandelte Buchung ({@link #sameGroup}):
+	 * <ul>
+	 * <li>Ist nur die Basis eine andere Buchung, zählt sie als Stand ohne Zahlungen: Jede Zahlung beider Seiten ist neu
+	 * und bleibt.</li>
+	 * <li>Sind {@code mine} und {@code theirs} verschiedene Buchungen, gilt eine Seite nur dann als unverändert, wenn sie
+	 * noch die Buchung der Basis mit denselben Zahlungen ist; sonst ist die ganze Liste strittig.</li>
+	 * <li>Zwei Listen ohne Einträge sind immer gleich.</li>
+	 * </ul>
 	 *
 	 * @param base   der Stand, auf dem beide Seiten aufbauen; {@code null} gilt als leeres Objekt
 	 * @param groups Gruppenname auf Feldnamen, etwa {@link FieldGroups#booking()}
@@ -65,12 +72,13 @@ final class FieldMerge {
 		List<FieldConflict> conflicts = new ArrayList<>();
 		for (Map.Entry<String, List<String>> group : withUnknownFields(groups, before, mine, theirs).entrySet()) {
 			List<String> fields = group.getValue();
-			if (same(mine, theirs, fields) || same(mine, before, fields)) {
+			String key = entryKey(groups, group.getKey());
+			if (sameGroup(mine, theirs, fields, key) || sameGroup(mine, before, fields, key)) {
 				continue; // beide gleich, oder nur "Deren" hat geändert: "Deren" gilt, und die Kopie hat sie schon
 			}
-			if (same(theirs, before, fields)) {
+			if (sameGroup(theirs, before, fields, key)) {
 				copyFields(merged, mine, fields);
-			} else if (!mergeEntries(merged, conflicts, group, base, mine, theirs)) {
+			} else if (key == null || !mergeEntries(merged, conflicts, group, key, before, mine, theirs)) {
 				conflicts.add(new FieldConflict(group.getKey(), slice(mine, fields), slice(theirs, fields)));
 			}
 		}
@@ -78,25 +86,51 @@ final class FieldMerge {
 	}
 
 	/**
+	 * Der Schlüssel der Einträge, wenn die Gruppe aus genau einer Liste mit Schlüssel besteht
+	 * ({@link FieldGroups#listKey}); sonst {@code null}, auch bei einem Feld, das keine Gruppe kennt.
+	 */
+	private static String entryKey(Map<String, List<String>> groups, String group) {
+		List<String> fields = groups.get(group);
+		return fields != null && fields.size() == 1 ? FieldGroups.listKey(fields.get(0)).orElse(null) : null;
+	}
+
+	/**
+	 * Ob beide Stände in der Gruppe übereinstimmen. Bei einer Liste mit Schlüssel ({@code key} gesetzt) gilt das für zwei
+	 * Listen ohne Einträge immer, sonst nur zwischen Ständen derselben Buchung.
+	 */
+	private static boolean sameGroup(ObjectNode a, ObjectNode b, List<String> fields, String key) {
+		if (key == null) {
+			return same(a, b, fields);
+		}
+		String field = fields.get(0);
+		return hasNoEntries(a, field) && hasNoEntries(b, field) || sameBooking(a, b) && same(a, b, fields);
+	}
+
+	private static boolean hasNoEntries(ObjectNode node, String field) {
+		JsonNode list = valueOf(node, field);
+		return list == null || list.isArray() && list.isEmpty();
+	}
+
+	/**
 	 * Führt eine Gruppe aus genau einem Listenfeld mit Schlüssel je Eintrag zusammen. Je Kennung gilt wie bei einer Gruppe:
 	 * Hat nur eine Seite den Eintrag geändert, ergänzt oder entfernt, gilt diese; sind beide gleich, ist es kein Konflikt;
 	 * sonst gilt "Deren" (der Eintrag oder sein Fehlen), und der Eintrag kommt als Konflikt in das Ergebnis. Die
 	 * Reihenfolge ist auf jedem Rechner dieselbe: die Einträge der Basis wie dort, dann die neuen beider Seiten nach Datum
-	 * (ohne Datum zuletzt), dann nach Kennung.
+	 * (ohne Datum zuletzt), dann nach Kennung. Fehlt die Basis oder ist sie eine andere Buchung als die beiden Seiten,
+	 * zählt sie als leere Liste: Alle Einträge sind neu, und strittig ist nur eine Kennung, die beide verschieden tragen.
 	 *
 	 * @param merged    bekommt die Liste; ohne Einträge entfällt das Feld
 	 * @param conflicts bekommt die strittigen Einträge
-	 * @return {@code false}, ohne etwas zu ändern, wenn die Gruppe als Ganzes zu vergleichen ist: keine solche Liste,
-	 *         Stände verschiedener Buchungen oder eine Liste, die sich nicht je Kennung lesen lässt
+	 * @return {@code false}, ohne etwas zu ändern, wenn die Gruppe als Ganzes strittig ist: "Meine" und "Deren" sind
+	 *         verschiedene Buchungen, oder eine Liste lässt sich nicht je Kennung lesen
 	 */
 	private static boolean mergeEntries(ObjectNode merged, List<FieldConflict> conflicts,
-			Map.Entry<String, List<String>> group, ObjectNode base, ObjectNode mine, ObjectNode theirs) {
-		String field = group.getValue().get(0);
-		String key = group.getValue().size() == 1 ? FieldGroups.listKey(field).orElse(null) : null;
-		if (key == null || !sameBooking(mine, theirs) || base != null && !sameBooking(base, theirs)) {
+			Map.Entry<String, List<String>> group, String key, ObjectNode base, ObjectNode mine, ObjectNode theirs) {
+		if (!sameBooking(mine, theirs)) {
 			return false;
 		}
-		Map<String, ObjectNode> before = entriesOf(orEmpty(base), field, key);
+		String field = group.getValue().get(0);
+		Map<String, ObjectNode> before = sameBooking(base, theirs) ? entriesOf(base, field, key) : Map.of();
 		Map<String, ObjectNode> own = entriesOf(mine, field, key);
 		Map<String, ObjectNode> foreign = entriesOf(theirs, field, key);
 		if (before == null || own == null || foreign == null) {
@@ -221,15 +255,18 @@ final class FieldMerge {
 	 * Die Version für die Gegenseite eines Vermerks FIELDS. Ein Vermerk nennt nur eine Gegenseite: Je strittiger Gruppe
 	 * zählt der Anfang der jüngsten Reihe von Versionen, die den Wert von "Deren" tragen ({@link #introducedBy}); bei
 	 * mehreren strittigen Gruppen gilt davon die jüngste, also die Version, die zuletzt einen gewinnenden Wert gesetzt hat.
+	 * Bei Zahlungen zählen nur Versionen derselben Buchung wie "Deren": Die Kette eines Sitzes kann auch eine andere
+	 * enthalten, mit der gleichen Kennung {@code v1}.
 	 *
+	 * @param theirs der Stand von "Deren", aus dem die Konflikte stammen
 	 * @return die Version, oder {@code null}, wenn keine passt
 	 */
 	static Version introducedByConflict(List<Version> chainSinceBase, Map<String, List<String>> groups,
-			List<FieldConflict> conflicts) {
+			List<FieldConflict> conflicts, ObjectNode theirs) {
 		Version latest = null;
 		int latestIndex = -1;
 		for (FieldConflict conflict : conflicts) {
-			Version start = introducedBy(chainSinceBase, carriesTheirs(groups, conflict));
+			Version start = introducedBy(chainSinceBase, carriesTheirs(groups, conflict, theirs));
 			int index = start == null ? -1 : chainSinceBase.indexOf(start);
 			if (index > latestIndex) {
 				latest = start;
@@ -241,20 +278,24 @@ final class FieldMerge {
 
 	/**
 	 * Ob eine Version in der strittigen Gruppe den Wert von "Deren" trägt. Bei einer strittigen Zahlung zählt nur diese,
-	 * auf dem umgewandelten Stand der Version; Änderungen an anderen Zahlungen setzen den Wert nicht neu.
+	 * auf dem umgewandelten Stand der Version; Änderungen an anderen Zahlungen setzen den Wert nicht neu. Eine Version
+	 * einer anderen Buchung trägt den Wert bei Zahlungen nie.
 	 */
-	private static Predicate<Version> carriesTheirs(Map<String, List<String>> groups, FieldConflict conflict) {
+	private static Predicate<Version> carriesTheirs(Map<String, List<String>> groups, FieldConflict conflict,
+			ObjectNode theirs) {
 		String[] entry = FieldGroups.splitEntryGroup(conflict.group()).filter(parts -> groups.containsKey(parts[0]))
 				.orElse(null);
 		if (entry == null) {
 			List<String> fields = fieldsOf(groups, conflict);
-			return version -> !version.deleted() && same(version.payload(), conflict.theirs(), fields);
+			boolean payments = entryKey(groups, conflict.group()) != null;
+			return version -> !version.deleted() && (!payments || sameBooking(version.payload(), theirs))
+					&& same(version.payload(), conflict.theirs(), fields);
 		}
 		String field = groups.get(entry[0]).get(0);
 		String key = FieldGroups.listKey(field).orElseThrow();
 		ObjectNode expected = entriesOf(conflict.theirs(), field, key).get(entry[1]);
 		return version -> {
-			if (version.deleted() || version.payload() == null) {
+			if (version.deleted() || !sameBooking(version.payload(), theirs)) {
 				return false;
 			}
 			Map<String, ObjectNode> entries = entriesOf(BookingPayments.normalized(version.payload()), field, key);

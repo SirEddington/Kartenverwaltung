@@ -1720,6 +1720,45 @@ class BookingPolicyTest {
 				resolution.note().fields().stream().map(ConflictNote.FieldConflict::group).toList());
 	}
 
+	/**
+	 * Die Basis des Sitzes ist eine andere Buchung mit der gleichen Zahlung v1: Die Zahlung an der jetzigen Buchung ist
+	 * trotzdem neu und bleibt, gleich welche Seite sie trägt und in welchem Format.
+	 */
+	@Test
+	void paymentSurvivesWhenTheBaseIsAnotherBooking() {
+		ObjectNode paid = booking("b", "s1", payments(V1));
+		for (UnaryOperator<ObjectNode> form : List.<UnaryOperator<ObjectNode>>of(ObjectNode::deepCopy,
+				BookingPolicyTest::oldFormat)) {
+			Version base = version(THIRD, form.apply(booking("x", "s1", payments(V1))));
+			for (boolean minePaid : new boolean[] { true, false }) {
+				Version mine = version(OWN, form.apply(minePaid ? paid : booking("b", "s1")));
+				Version theirs = version(OTHER, form.apply(minePaid ? booking("b", "s1") : paid));
+
+				Resolution resolution = POLICY.resolve(input(S1, base, mine, theirs, theirs));
+
+				assertEquals(written(paid), resolution.payload(), "Zahlung bei Meine: " + minePaid);
+				assertNull(resolution.note());
+				assertEquals(List.of(), resolution.extra());
+			}
+		}
+	}
+
+	/** Die Gegenseite einer strittigen Zahlung ist nicht, wer die gleiche v1 an einer anderen Buchung des Sitzes hatte. */
+	@Test
+	void counterpartOfAPaymentIsNotAnotherBookingOfTheSeat() {
+		Payment theirPayment = payment("v1", 1200, "2026-12-02");
+		Version base = version(THIRD, booking("b", "s1"));
+		Version mine = version(OWN, booking("b", "s1", payments(V1)));
+		Version between = version(THIRD, booking("x", "s1", payments(theirPayment)));
+		Version theirs = version(OTHER, booking("b", "s1", payments(theirPayment)));
+
+		Resolution resolution = POLICY.resolve(input(S1, base, mine, theirs, between, theirs));
+
+		assertEquals(List.of("payment:v1"),
+				resolution.note().fields().stream().map(ConflictNote.FieldConflict::group).toList());
+		assertEquals(party(theirs), resolution.note().other());
+	}
+
 	/** Jedes Ergebnis mit Inhalt sperrt v1.1, gleich welche Regel es liefert und ob die Eingaben das Merkmal trugen. */
 	@Test
 	void resultCarriesRequires() {

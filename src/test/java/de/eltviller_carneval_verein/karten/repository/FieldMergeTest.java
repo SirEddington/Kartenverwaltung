@@ -201,7 +201,8 @@ class FieldMergeTest {
 		Version first = version(1, "{\"lastName\":\"Theirs\",\"comment\":\"b\"}");
 		Version second = version(2, "{\"lastName\":\"Theirs\",\"comment\":\"T\"}");
 
-		assertSame(second, FieldMerge.introducedByConflict(List.of(first, second), FieldGroups.booking(), result.conflicts()));
+		assertSame(second, FieldMerge.introducedByConflict(List.of(first, second), FieldGroups.booking(), result.conflicts(),
+				second.payload()));
 	}
 
 	@Test
@@ -223,7 +224,8 @@ class FieldMergeTest {
 		// die Herkunft des strittigen unbekannten Felds wird gefunden
 		Version first = version(1, "{\"paymentStatus\":\"NONE\",\"payment\":\"b\"}");
 		Version second = version(2, "{\"paymentStatus\":\"CASH\",\"payment\":\"b\"}");
-		assertSame(first, FieldMerge.introducedByConflict(List.of(first, second), FieldGroups.booking(), disputed.conflicts()));
+		assertSame(first, FieldMerge.introducedByConflict(List.of(first, second), FieldGroups.booking(), disputed.conflicts(),
+				second.payload()));
 	}
 
 	// Zahlungen je Kennung (KARV-199), je Zeile der Tabelle im Spec ein Test -->
@@ -366,21 +368,100 @@ class FieldMergeTest {
 				paid(pay("v1", 1), pay("t", 2)));
 	}
 
-	/** Zahlungen verschiedener Buchungen werden nie über die gleiche Kennung gleichgesetzt: Es gilt die ganze Liste. */
+	/** Wie {@link #paid}, für die Buchung {@code id}. */
+	private static String booking(String id, String... payments) {
+		return paid(payments).replaceFirst("\"id\":\"b\"", "\"id\":\"" + id + "\"");
+	}
+
+	/** Prüft, dass die Zahlungen als Ganzes strittig sind und die von "Deren" gelten. */
+	private static void assertWholeListDisputed(String base, String mine, String theirs) {
+		FieldMerge.Result result = merge(base, mine, theirs);
+		assertEquals(json(theirs).get("payments"), result.merged().get("payments"));
+		FieldConflict payment = result.conflicts().stream().filter(conflict -> conflict.group().startsWith("payment"))
+				.findFirst().orElseThrow();
+		assertEquals("payment", payment.group());
+		assertEquals(json(mine).get("payments"), payment.mine().get("payments"));
+		assertEquals(json(theirs).get("payments"), payment.theirs().get("payments"));
+	}
+
+	/** Prüft, dass an den Zahlungen nichts strittig ist und diese gelten. */
+	private static void assertPayments(String expected, String base, String mine, String theirs) {
+		FieldMerge.Result result = merge(base, mine, theirs);
+		assertEquals(json(expected).get("payments"), result.merged().get("payments"));
+		assertTrue(result.conflicts().stream().noneMatch(conflict -> conflict.group().startsWith("payment")),
+				result.conflicts().toString());
+	}
+
+	/**
+	 * Die Basis ist eine andere Buchung mit der gleichen Zahlung v1: Sie sagt über die Zahlungen beider Seiten nichts, jede
+	 * ist neu. Sonst gälte die eigene Zahlung als unverändert und fiele ohne Vermerk weg.
+	 */
+	@Test
+	void baseOfAnotherBookingCountsAsWithoutPayments() {
+		String base = booking("x", pay("v1", 1));
+
+		assertMerged(paid(pay("v1", 1)), base, paid(pay("v1", 1)), paid());
+		assertMerged(paid(pay("t", 2), pay("v1", 1)), base, paid(pay("v1", 1)), paid(pay("t", 2)));
+		assertMerged(paid(pay("v1", 1)), base, paid(pay("v1", 1)), paid(pay("v1", 1)));
+		assertMerged(paid(), base, paid(), paid());
+	}
+
+	/** Auch gegen eine fremde Basis ist nur die Zahlung strittig, die beide Seiten verschieden tragen. */
+	@Test
+	void differentFirstPaymentsAgainstAnotherBookingConflictAlone() {
+		String mySlice = "{\"payments\":[" + pay("v1", 1) + "]}";
+		String theirSlice = "{\"payments\":[" + pay("v1", 3) + "]}";
+		for (String base : List.of(booking("x", pay("v1", 1)), booking("x", pay("v1", 3)), booking("x", pay("v1", 9)))) {
+			assertDisputed(paid(pay("m", 2), pay("v1", 3)), "v1", mySlice, theirSlice,
+					merge(base, paid(pay("v1", 1), pay("m", 2)), paid(pay("v1", 3))));
+			assertDisputed(paid(pay("m", 2), pay("v1", 1)), "v1", theirSlice, mySlice,
+					merge(base, paid(pay("v1", 3)), paid(pay("v1", 1), pay("m", 2))));
+		}
+	}
+
+	/** "Meine" und "Deren" sind verschiedene Buchungen: Gleiche Kennungen sagen nichts, die ganze Liste ist strittig. */
 	@Test
 	void differentBookingIdsCompareWholeList() {
-		String base = "{\"id\":\"x\",\"payments\":[" + pay("v1", 1) + "]}";
-		String mine = "{\"id\":\"b\",\"payments\":[" + pay("v1", 1) + "," + pay("m", 2) + "]}";
-		String theirs = "{\"id\":\"b\",\"payments\":[" + pay("v1", 3) + "]}";
+		String base = booking("y", pay("v1", 1));
 
-		FieldMerge.Result otherBase = merge(base, mine, theirs);
-		assertEquals(json(theirs), otherBase.merged());
-		assertEquals(List.of("payment"), otherBase.conflicts().stream().map(FieldConflict::group).toList());
-		assertEquals(2, otherBase.conflicts().get(0).mine().get("payments").size());
+		// die gleiche Zahlung wie in der Basis ist an der anderen Buchung nicht "unverändert"
+		assertWholeListDisputed(base, booking("b", pay("v1", 1)), booking("y", pay("v1", 1), pay("t", 2)));
+		assertWholeListDisputed(base, booking("y", pay("v1", 1), pay("t", 2)), booking("b", pay("v1", 1)));
+		// auch untereinander nicht
+		assertWholeListDisputed(null, booking("b", pay("v1", 1)), booking("y", pay("v1", 1)));
+		assertWholeListDisputed(base, booking("b", pay("v1", 1), pay("m", 2)), booking("c", pay("v1", 3)));
+	}
 
-		FieldMerge.Result otherSide = merge(mine, base, theirs);
-		assertEquals(json(theirs).get("payments"), otherSide.merged().get("payments"));
-		assertTrue(otherSide.conflicts().stream().anyMatch(conflict -> conflict.group().equals("payment")));
+	/** Eine Seite, die die Buchung der Basis unverändert trägt, hat die Zahlungen nicht geändert, wie bei jeder Gruppe. */
+	@Test
+	void unchangedBookingOfTheBaseYieldsToTheOtherBooking() {
+		String base = booking("y", pay("v1", 1));
+		String other = booking("b", pay("v1", 1), pay("m", 2));
+
+		assertPayments(other, base, other, base);
+		assertPayments(other, base, base, other);
+	}
+
+	/** Ohne Zahlungen gibt es nichts zu verwechseln: Zwei leere oder fehlende Listen sind auch an fremden Buchungen gleich. */
+	@Test
+	void emptyListsAreEqualAcrossBookings() {
+		String empty = "{\"id\":\"c\",\"payments\":[]}";
+
+		assertMerged(paid(pay("t", 2)), booking("x"), paid(), paid(pay("t", 2)));
+		assertPayments(booking("y"), booking("x"), paid(), booking("y"));
+		assertPayments(booking("y", pay("t", 2)), booking("x"), empty, booking("y", pay("t", 2)));
+		assertPayments(booking("y", pay("m", 2)), empty, booking("y", pay("m", 2)), booking("x"));
+	}
+
+	/** In Inhalten, die keine Buchung sind, ist ein Feld {@code payments} ein unbekanntes Feld wie jedes andere. */
+	@Test
+	void paymentsOutsideABookingAreAnOrdinaryUnknownField() {
+		ObjectNode one = json("{\"payments\":[" + pay("v1", 1) + "]}");
+		ObjectNode two = json("{\"payments\":[" + pay("v1", 2) + "]}");
+
+		assertEquals(new FieldMerge.Result(one, List.of()), FieldMerge.merge(one, one, one, FieldGroups.cashRegister()));
+		assertEquals(new FieldMerge.Result(two, List.of()), FieldMerge.merge(one, two, one, FieldGroups.cashRegister()));
+		assertEquals(new FieldMerge.Result(two, List.of()), FieldMerge.merge(one, one, two, FieldGroups.cashRegister()));
 	}
 
 	/** Ohne Basis sind alle Zahlungen beider Seiten neu. */
@@ -439,14 +520,38 @@ class FieldMergeTest {
 		// dieselbe Zahlung im Format von v1.1: verglichen wird auf umgewandelten Ständen
 		Version set = version(2, "{\"id\":\"b\",\"paymentStatus\":\"CASH\",\"paidAmount\":3,\"paymentDate\":null}");
 		Version later = version(3, paid(pay("v1", 3), pay("t", 8)));
-		assertSame(set, FieldMerge.introducedByConflict(List.of(other, set, later), FieldGroups.booking(), changed.conflicts()));
+		assertSame(set, FieldMerge.introducedByConflict(List.of(other, set, later), FieldGroups.booking(), changed.conflicts(),
+				later.payload()));
 
 		FieldMerge.Result removed = merge(paid(pay("v1", 1)), paid(pay("v1", 2)), paid(pay("t", 8)));
 		Version kept = version(4, paid(pay("v1", 1)));
 		Version without = version(5, paid());
 		Version added = version(6, paid(pay("t", 8)));
-		assertSame(without,
-				FieldMerge.introducedByConflict(List.of(kept, without, added), FieldGroups.booking(), removed.conflicts()));
+		assertSame(without, FieldMerge.introducedByConflict(List.of(kept, without, added), FieldGroups.booking(),
+				removed.conflicts(), added.payload()));
+	}
+
+	/** Die gleiche Zahlung v1 an einer anderen Buchung der Kette hat den Wert von "Deren" nicht gesetzt, auch kein Fehlen. */
+	@Test
+	void introducedByConflictSkipsOtherBookings() {
+		FieldMerge.Result changed = merge(paid(pay("v1", 1)), paid(pay("v1", 2)), paid(pay("v1", 3)));
+		Version otherBooking = version(1, booking("x", pay("v1", 3)));
+		Version theirs = version(2, paid(pay("v1", 3)));
+		assertSame(theirs, FieldMerge.introducedByConflict(List.of(otherBooking, theirs), FieldGroups.booking(),
+				changed.conflicts(), theirs.payload()));
+
+		FieldMerge.Result removed = merge(paid(pay("v1", 1)), paid(pay("v1", 2)), paid());
+		Version otherWithout = version(3, booking("x"));
+		Version without = version(4, paid());
+		assertSame(without, FieldMerge.introducedByConflict(List.of(otherWithout, without), FieldGroups.booking(),
+				removed.conflicts(), without.payload()));
+
+		// ebenso, wenn die ganze Liste strittig ist
+		FieldMerge.Result whole = merge(null, booking("y", pay("v1", 1)), paid(pay("v1", 3)));
+		List<FieldConflict> payment = whole.conflicts().stream().filter(conflict -> conflict.group().equals("payment")).toList();
+		assertEquals(1, payment.size());
+		assertSame(theirs, FieldMerge.introducedByConflict(List.of(otherBooking, theirs), FieldGroups.booking(), payment,
+				theirs.payload()));
 	}
 
 	// <-- Zahlungen je Kennung
