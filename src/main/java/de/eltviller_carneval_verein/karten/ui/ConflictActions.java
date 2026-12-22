@@ -27,6 +27,7 @@ import de.eltviller_carneval_verein.karten.model.Hall;
 import de.eltviller_carneval_verein.karten.model.Presentation;
 import de.eltviller_carneval_verein.karten.model.Seat;
 import de.eltviller_carneval_verein.karten.model.SeatingPlan;
+import de.eltviller_carneval_verein.karten.repository.BookingPayments;
 import de.eltviller_carneval_verein.karten.repository.LockedUnitException;
 import de.eltviller_carneval_verein.karten.repository.StoreEventRepository;
 import de.eltviller_carneval_verein.karten.repository.StoreHallRepository;
@@ -276,10 +277,13 @@ public final class ConflictActions {
 		return value != null && value.path("unassigned").asBoolean(false);
 	}
 
-	/** Die Feldgruppe des Vermerks; {@code null} ohne Vermerk oder wenn er die Gruppe nicht hat. */
+	/**
+	 * Die Feldgruppe des Vermerks ({@link BookingPayments#conflictsOf}); {@code null} ohne Vermerk oder wenn er die Gruppe
+	 * nicht hat.
+	 */
 	private static FieldConflict fieldOf(ConflictNote note, String group) {
 		return note == null ? null
-				: note.fields().stream().filter(field -> field.group().equals(group)).findFirst().orElse(null);
+				: BookingPayments.conflictsOf(note).stream().filter(field -> field.group().equals(group)).findFirst().orElse(null);
 	}
 
 	/**
@@ -540,7 +544,7 @@ public final class ConflictActions {
 		});
 		events.announceChange(event, Set.of(unit));
 		// mehrere Gruppen: Die Zeile bleibt offen, bis jede übernommen ist (oder der Nutzer sie mit "Erledigt" schließt)
-		if (row.conflict().note().fields().size() == 1 || allAdopted(row.conflict())) {
+		if (BookingPayments.conflictsOf(row.conflict().note()).size() == 1 || allAdopted(row.conflict())) {
 			acknowledge(row);
 		}
 	}
@@ -565,6 +569,8 @@ public final class ConflictActions {
 	 * Ob das Modell den eigenen Wert der Feldgruppe schon hat ("übernommen"): Jedes Feld des eigenen Werts aus dem Vermerk
 	 * steht so im Modell der Einheit, auf der die Aktion wirkt. Abgeleitet aus dem Modell, nichts davon ist gespeichert.
 	 * Nur für Feldkonflikte von Event, Vorstellung und Buchung; sonst und bei einer Gruppe ohne Felder {@code false}.
+	 * Zahlungen ({@link BookingPayments#carries}) vergleicht sie nur mit derselben Buchung; dort ist auch "keine Zahlung" ein
+	 * Wert.
 	 */
 	public boolean isAdopted(OpenConflict conflict, String group) {
 		ConflictNote note = conflict.note();
@@ -572,7 +578,8 @@ public final class ConflictActions {
 			return false;
 		}
 		FieldConflict field = fieldOf(note, group);
-		if (field == null || field.mine().isEmpty()) {
+		boolean payments = conflict.unit().type() == UnitType.BOOKING && BookingPayments.isPaymentGroup(group);
+		if (field == null || field.mine().isEmpty() && !payments) {
 			return false;
 		}
 		ObjectNode payload;
@@ -583,6 +590,11 @@ public final class ConflictActions {
 		}
 		if (payload == null) {
 			return false;
+		}
+		if (payments) {
+			String bookingId = ConflictInput.bookingIdOf(payload);
+			return bookingId != null && bookingId.equals(bookingIdOf(conflict))
+					&& BookingPayments.carries(payload, group, field.mine());
 		}
 		if (PLACE_GROUP.equals(group) && isUnassigned(field.mine())) {
 			// "ohne Platz" ist übernommen, sobald die Buchung ohne Platz steht; der alte Sitz im eigenen Wert zählt dann nicht
@@ -609,8 +621,8 @@ public final class ConflictActions {
 
 	/** Ob jede Gruppe des Vermerks schon übernommen ist. */
 	private boolean allAdopted(OpenConflict conflict) {
-		return !conflict.note().fields().isEmpty()
-				&& conflict.note().fields().stream().allMatch(field -> isAdopted(conflict, field.group()));
+		List<FieldConflict> fields = BookingPayments.conflictsOf(conflict.note());
+		return !fields.isEmpty() && fields.stream().allMatch(field -> isAdopted(conflict, field.group()));
 	}
 
 	/**

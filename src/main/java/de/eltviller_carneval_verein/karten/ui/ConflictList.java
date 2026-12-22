@@ -18,8 +18,8 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 
 import de.eltviller_carneval_verein.karten.model.Hall;
-import de.eltviller_carneval_verein.karten.model.PaymentStatus;
 import de.eltviller_carneval_verein.karten.model.SeatingPlan;
+import de.eltviller_carneval_verein.karten.repository.BookingPayments;
 import de.eltviller_carneval_verein.karten.store.ConflictKey;
 import de.eltviller_carneval_verein.karten.store.ConflictNote;
 import de.eltviller_carneval_verein.karten.store.ConflictNote.FieldConflict;
@@ -27,6 +27,7 @@ import de.eltviller_carneval_verein.karten.store.OpenConflict;
 import de.eltviller_carneval_verein.karten.store.UnitKey;
 import de.eltviller_carneval_verein.karten.store.UnitType;
 import de.eltviller_carneval_verein.karten.ui.input.DateTimeInput;
+import de.eltviller_carneval_verein.karten.util.PaymentTexts;
 import de.eltviller_carneval_verein.karten.validation.EntityLabels;
 
 /**
@@ -86,9 +87,15 @@ public final class ConflictList {
 
 	private static final String UNKNOWN_MACHINE = "ein anderer Rechner";
 
-	/** Die Feldgruppen des Vermerks auf Deutsch; eine unbekannte Gruppe heißt wie ihr Feld. */
+	/** Die Bezeichnung einer einzelnen strittigen Zahlung ({@code payment:<id>}, KARV-199). */
+	private static final String PAYMENT_LABEL = "Zahlung";
+
+	/**
+	 * Die Feldgruppen des Vermerks auf Deutsch; eine unbekannte Gruppe heißt wie ihr Feld. {@code payment} ist die ganze
+	 * Liste der Zahlungen, eine einzelne bezeichnet {@link #groupLabel}.
+	 */
 	private static final Map<String, String> GROUP_LABELS = Map.ofEntries(Map.entry("customer", "Kunde"),
-			Map.entry("place", "Platz"), Map.entry("payment", "Zahlung"), Map.entry("collection", "Abholung"),
+			Map.entry("place", "Platz"), Map.entry("payment", "Zahlungen"), Map.entry("collection", "Abholung"),
 			Map.entry("price", "Preis"), Map.entry("reservation", "Reservierung"), Map.entry("comment", "Kommentar"),
 			Map.entry("id", "Kennung"), Map.entry("hall", "Halle"), Map.entry("schedule", "Termin"),
 			Map.entry("cash", "Kasse"), Map.entry("name", "Name"), Map.entry("description", "Beschreibung"),
@@ -256,8 +263,12 @@ public final class ConflictList {
 		ConflictNote.Party other = note.other();
 		String counterpart = other == null ? UNKNOWN_MACHINE : counterpart(other.machineName(), other.operator());
 		Instant at = other == null ? conflict.at() : Instant.ofEpochMilli(other.version().epochMillis());
-		List<FieldRow> fields = note.fields().stream()
-				.map(field -> fieldRow(field, adopted.test(conflict, field.group()))).toList();
+		List<FieldConflict> conflicts = BookingPayments.conflictsOf(note);
+		boolean severalPayments = conflicts.stream().filter(field -> BookingPayments.isSinglePayment(field.group())).count() > 1;
+		List<FieldRow> fields = conflicts.stream()
+				.map(field -> new FieldRow(field.group(), groupLabel(field, severalPayments), valueText(field.mine()),
+						valueText(field.theirs()), adopted.test(conflict, field.group())))
+				.toList();
 		String group = note.kind() != ConflictNote.Kind.DOUBLE_SALE ? null
 				: note.lostSave() != null ? note.lostSave() : conflict.saveId();
 		return new Row(conflict, kindText(note.kind()), entry, counterpart, at, fields,
@@ -300,20 +311,32 @@ public final class ConflictList {
 		return text == null || text.isBlank();
 	}
 
-	private FieldRow fieldRow(FieldConflict conflict, boolean adopted) {
-		return new FieldRow(conflict.group(), groupLabel(conflict.group()), valueText(conflict.mine()),
-				valueText(conflict.theirs()), adopted);
+	/**
+	 * Der Name der Gruppe für die Anzeige. Sind mehrere Zahlungen strittig, nennt er die Zahlung (die eigene Fassung, ist sie
+	 * entfernt, die gültige): Sonst wären die Knöpfe der Zeile nicht zu unterscheiden.
+	 */
+	private static String groupLabel(FieldConflict conflict, boolean severalPayments) {
+		String group = conflict.group();
+		if (!BookingPayments.isSinglePayment(group)) {
+			return GROUP_LABELS.getOrDefault(group, group);
+		}
+		JsonNode mine = conflict.mine().path("payments");
+		return severalPayments ? PAYMENT_LABEL + " " + paymentLines(mine.isEmpty() ? conflict.theirs().path("payments") : mine)
+				: PAYMENT_LABEL;
 	}
 
-	private static String groupLabel(String group) {
-		return GROUP_LABELS.getOrDefault(group, group);
+	/** Je Zahlung eine Zeile; ohne Zahlung {@code (entfernt)}. */
+	private static String paymentLines(JsonNode payments) {
+		List<String> lines = new ArrayList<>();
+		payments.forEach(payment -> lines.add(PaymentTexts.longText(payment)));
+		return lines.isEmpty() ? "(entfernt)" : String.join("\n", lines);
 	}
 
 	/**
 	 * Die Werte einer Gruppe als Text: die gesetzten Werte, durch Komma getrennt; ohne Werte {@code (leer)}. Halle und
-	 * Bestuhlung stehen mit ihren Namen da (unbekannt wie in den Tabellen als Strich), der Zahlstatus mit seinem Text aus
-	 * den Ansichten, Preis, gezahlter Betrag und Kassenbetrag (in Cent gespeichert) als Betrag ({@code 35,00 €}), Daten als {@code 31.10.2026}; die Sitz-ID fehlt, weil Reihe, Tisch und Sitz
-	 * daneben stehen.
+	 * Bestuhlung stehen mit ihren Namen da (unbekannt wie in den Tabellen als Strich), Zahlungen je in einer Zeile
+	 * ({@link #paymentLines}), Preis und Kassenbetrag (in Cent gespeichert) als Betrag ({@code 35,00 €}), Daten als
+	 * {@code 31.10.2026}; die Sitz-ID fehlt, weil Reihe, Tisch und Sitz daneben stehen.
 	 */
 	private String valueText(ObjectNode values) {
 		List<String> parts = new ArrayList<>();
@@ -325,12 +348,12 @@ public final class ConflictList {
 			String text = switch (field.getKey()) {
 			case "hallId" -> EntityLabels.hallDisplayName(findHall.apply(value.asText()));
 			case "seatingPlanId" -> planName(values.path("hallId").asText(null), value.asText());
-			case "paymentStatus" -> paymentText(value.asText());
-			// gespeichert in Cent (Booking.price, Booking.paidAmount, Presentation.actualCashAmount); wie in den Tabellen, mit Währung
-			case "price", "paidAmount", "actualCashAmount" ->
+			case "payments" -> paymentLines(value);
+			// gespeichert in Cent (Booking.price, Presentation.actualCashAmount); wie in den Tabellen, mit Währung
+			case "price", "actualCashAmount" ->
 				value.isNumber() ? String.format(Locale.GERMANY, "%.2f €", value.asLong() / 100.0) : value.asText();
 			// gespeichert als 2026-10-31 (LocalDate); wie in den Ansichten 31.10.2026
-			case "date", "reservationDate", "paymentDate", "collectionDate" -> dateText(value.asText());
+			case "date", "reservationDate", "collectionDate" -> dateText(value.asText());
 			default -> value.isBoolean() ? (value.asBoolean() ? "ja" : "nein") : value.asText();
 			};
 			if (!text.isBlank()) {
@@ -353,15 +376,6 @@ public final class ConflictList {
 			return DateTimeInput.formatDate(LocalDate.parse(text));
 		} catch (DateTimeParseException e) {
 			return text;
-		}
-	}
-
-	/** Der Zahlstatus wie in den Ansichten ("Offen", "Bar", …); ein unbekannter Wert bleibt, wie er ist. */
-	private static String paymentText(String name) {
-		try {
-			return PaymentStatus.valueOf(name).getDisplayName();
-		} catch (IllegalArgumentException e) {
-			return name;
 		}
 	}
 }

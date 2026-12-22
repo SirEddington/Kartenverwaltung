@@ -1,6 +1,7 @@
 package de.eltviller_carneval_verein.karten.repository;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -15,6 +16,8 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 
 import de.eltviller_carneval_verein.karten.store.ConflictInput;
 import de.eltviller_carneval_verein.karten.store.ConflictInput.Sibling;
+import de.eltviller_carneval_verein.karten.store.ConflictNote;
+import de.eltviller_carneval_verein.karten.store.ConflictNote.FieldConflict;
 import de.eltviller_carneval_verein.karten.store.TrailUnit;
 import de.eltviller_carneval_verein.karten.store.UnitKey;
 import de.eltviller_carneval_verein.karten.store.UnitSnapshot;
@@ -146,4 +149,72 @@ class BookingPaymentsTest {
 				Map.of(unit, new TrailUnit(unit, List.of(version(1, payload), deletion), List.of(version(5, payload)),
 						version(5, payload).id())));
 	}
+
+	// Konfliktvermerke -->
+
+	private static ConflictNote note(FieldConflict... fields) {
+		return ConflictNote.ofFields("ich", null, List.of(fields), null, null);
+	}
+
+	@Test
+	void oldNoteBecomesPaymentV1() throws Exception {
+		FieldConflict customer = new FieldConflict("customer", json("{\"lastName\":\"A\"}"), json("{\"lastName\":\"B\"}"));
+		ConflictNote old = note(customer, new FieldConflict("payment", json("{\"paymentStatus\":\"CASH\",\"paidAmount\":1500}"),
+				json("{\"paymentStatus\":\"NONE\"}")));
+
+		assertEquals(List.of(customer,
+				new FieldConflict("payment:v1", json("{\"payments\":[{\"id\":\"v1\",\"method\":\"CASH\",\"amount\":1500}]}"),
+						json("{\"payments\":[]}"))),
+				BookingPayments.conflictsOf(old));
+		assertEquals("payment", old.fields().get(1).group(), "der Vermerk selbst ändert sich nicht");
+	}
+
+	/** Ein alter Schlüssel auf einer Seite genügt; umgewandelt werden immer beide. */
+	@Test
+	void oldKeyOnOneSideConvertsBoth() throws Exception {
+		ConflictNote old = note(new FieldConflict("payment", json("{}"),
+				json("{\"paymentStatus\":\"CARD\",\"paidAmount\":null,\"paymentDate\":\"2026-12-14\"}")));
+
+		assertEquals(List.of(new FieldConflict("payment:v1", json("{\"payments\":[]}"),
+				json("{\"payments\":[{\"id\":\"v1\",\"method\":\"CARD\",\"date\":\"2026-12-14\"}]}"))),
+				BookingPayments.conflictsOf(old));
+	}
+
+	/** Neue Vermerke bleiben, auch die ganze Liste unter {@code payment} und eine Seite ohne Zahlungen. */
+	@Test
+	void newNotesStayAsTheyAre() throws Exception {
+		ObjectNode two = json("{\"payments\":[{\"id\":\"v1\",\"method\":\"CASH\"},{\"id\":\"p2\",\"method\":\"CARD\",\"amount\":5}]}");
+		ConflictNote current = note(new FieldConflict("payment", two, json("{}")),
+				new FieldConflict("payment:p2", json("{\"payments\":[]}"), json("{\"payments\":[{\"id\":\"p2\"}]}")));
+
+		assertEquals(current.fields(), BookingPayments.conflictsOf(current));
+		assertEquals(List.of(), BookingPayments.conflictsOf(note()));
+	}
+
+	@Test
+	void paymentGroupsAreRecognized() {
+		assertTrue(BookingPayments.isPaymentGroup("payment"));
+		assertTrue(BookingPayments.isPaymentGroup("payment:v1"));
+		assertFalse(BookingPayments.isPaymentGroup("price"));
+		assertFalse(BookingPayments.isPaymentGroup("payments"));
+		assertTrue(BookingPayments.isSinglePayment("payment:v1"));
+		assertFalse(BookingPayments.isSinglePayment("payment"));
+	}
+
+	@Test
+	void carriesComparesOnlyTheNamedPayment() throws Exception {
+		ObjectNode booking = json("{\"id\":\"b\",\"payments\":[{\"id\":\"v1\",\"method\":\"CASH\",\"date\":null},"
+				+ "{\"id\":\"p2\",\"method\":\"CARD\",\"amount\":5}]}");
+		ObjectNode v1 = json("{\"payments\":[{\"id\":\"v1\",\"method\":\"CASH\"}]}");
+
+		assertTrue(BookingPayments.carries(booking, "payment:v1", v1), "fehlend und null sind gleich");
+		assertFalse(BookingPayments.carries(booking, "payment:v1", json("{\"payments\":[{\"id\":\"v1\",\"method\":\"CARD\"}]}")));
+		assertFalse(BookingPayments.carries(booking, "payment:v1", json("{\"payments\":[]}")));
+		assertTrue(BookingPayments.carries(booking, "payment:weg", json("{\"payments\":[]}")));
+		assertFalse(BookingPayments.carries(booking, "payment", v1), "die ganze Liste");
+		assertTrue(BookingPayments.carries(booking, "payment", booking));
+		assertTrue(BookingPayments.carries(json("{\"id\":\"b\"}"), "payment", json("{}")));
+	}
+
+	// <-- Konfliktvermerke
 }

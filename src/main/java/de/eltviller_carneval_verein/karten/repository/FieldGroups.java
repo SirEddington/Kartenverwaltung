@@ -20,11 +20,14 @@ final class FieldGroups {
 	/** Trennt in {@link #entryGroup} die Gruppe von der Kennung des Eintrags. */
 	private static final char ENTRY_SEPARATOR = ':';
 
+	/** Die Gruppe der Zahlungen einer Buchung (KARV-199). */
+	static final String PAYMENT = "payment";
+
 	private static final Map<String, List<String>> BOOKING = ordered(
 			group("customer", "lastName", "firstName", "email"),
 			group("place", "seatId", "rowLabel", "tableNumber", "seatNumber", "category", "wheelchairAccessible",
 					"unassigned"),
-			group("payment", "payments"),
+			group(PAYMENT, "payments"),
 			group("collection", "collected", "collectionDate"),
 			group("price", "price"),
 			group("reservation", "reservationDate"),

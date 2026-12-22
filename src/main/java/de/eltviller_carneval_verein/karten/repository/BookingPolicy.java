@@ -63,8 +63,6 @@ public final class BookingPolicy implements ConflictPolicy {
 	static final List<String> PLACE = List.of(SEAT_ID, ROW_LABEL, TABLE_NUMBER, SEAT_NUMBER);
 	/** Die Feldgruppe "Platz". */
 	static final String PLACE_GROUP = "place";
-	/** Die Feldgruppe der Zahlungen. */
-	private static final String PAYMENT_GROUP = "payment";
 
 	@Override
 	public Resolution resolve(ConflictInput given) {
@@ -230,8 +228,9 @@ public final class BookingPolicy implements ConflictPolicy {
 	 * Seite, und die lebte "ohne Platz" wieder auf, obwohl jene sie inzwischen ersetzt hat; dann bleibt "Deren".</li>
 	 * <li>Beide Seiten tragen hier dieselbe neue Buchung: "Deren". Hat dieser Rechner sie hier selbst hingesetzt
 	 * ({@link BookingTrail#placedByOwn}), kommen die Zahlungen von "Meine" dazu ({@link #withPaymentsOfMine}, KARV-199); eine
-	 * Zahlung, die beide verschieden tragen, steht im Vermerk FIELDS. Aus einer verlorenen Auflösung kommen sie nicht dazu:
-	 * Eine Zahlung, die die andere Seite inzwischen entfernt hat, lebte sonst wieder auf.</li>
+	 * Zahlung, die beide verschieden tragen, steht im Vermerk FIELDS. Hat er sie hier nicht selbst hingesetzt (die Spitze
+	 * der verlorenen Strecke trägt sie nur aus einer Auflösung), kommen sie nicht dazu: Eine Zahlung, die die andere Seite
+	 * inzwischen entfernt hat, lebte sonst wieder auf.</li>
 	 * </ul>
 	 */
 	private static Resolution undecided(ConflictInput input, Set<String> decided) {
@@ -268,7 +267,7 @@ public final class BookingPolicy implements ConflictPolicy {
 	private static Resolution withPaymentsOfMine(ConflictInput input) {
 		ObjectNode theirs = input.theirs().payload();
 		ObjectNode mine = theirs.deepCopy();
-		FieldMerge.copyFields(mine, input.mine().payload(), FieldGroups.booking().get(PAYMENT_GROUP));
+		FieldMerge.copyFields(mine, input.mine().payload(), FieldGroups.booking().get(FieldGroups.PAYMENT));
 		return PolicyRules.fromMerge(input, FieldGroups.booking(), mergeBooking(null, mine, theirs));
 	}
 
@@ -333,7 +332,7 @@ public final class BookingPolicy implements ConflictPolicy {
 	private static ObjectNode withPaymentsOfBase(ObjectNode resolved, ObjectNode base) {
 		ObjectNode copy = resolved.deepCopy();
 		FieldMerge.copyFields(copy, base, List.of(ConflictInput.BOOKING_ID));
-		FieldMerge.copyFields(copy, base, FieldGroups.booking().get(PAYMENT_GROUP));
+		FieldMerge.copyFields(copy, base, FieldGroups.booking().get(FieldGroups.PAYMENT));
 		return copy;
 	}
 

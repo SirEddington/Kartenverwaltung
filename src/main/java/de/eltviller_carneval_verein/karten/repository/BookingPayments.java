@@ -4,8 +4,10 @@ import java.util.HashMap;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 
 import de.eltviller_carneval_verein.karten.model.PaymentStatus;
@@ -13,6 +15,8 @@ import de.eltviller_carneval_verein.karten.model.Requires;
 import de.eltviller_carneval_verein.karten.store.Change;
 import de.eltviller_carneval_verein.karten.store.ConflictInput;
 import de.eltviller_carneval_verein.karten.store.ConflictInput.Sibling;
+import de.eltviller_carneval_verein.karten.store.ConflictNote;
+import de.eltviller_carneval_verein.karten.store.ConflictNote.FieldConflict;
 import de.eltviller_carneval_verein.karten.store.Resolution;
 import de.eltviller_carneval_verein.karten.store.TrailUnit;
 import de.eltviller_carneval_verein.karten.store.UnitKey;
@@ -162,4 +166,103 @@ public final class BookingPayments {
 		return new Change(change.unit(), change.parents(), withRequires(change.payload()), change.deleted(), change.note(),
 				change.seen(), change.marks());
 	}
+
+	// Konfliktvermerke -->
+
+	/**
+	 * Die strittigen Feldgruppen des Vermerks, ein alter Vermerk über die Zahlung umgewandelt: Die Gruppe {@code payment}
+	 * mit einem der drei alten Schlüssel auf mindestens einer Seite wird zur Gruppe der Zahlung {@link #V1_ID}, beide
+	 * Ausschnitte als Liste {@code payments} (leer ohne Zahlung). Eine ganze strittige Liste im neuen Format bleibt die
+	 * Gruppe {@code payment}. Oberfläche und Konfliktaktionen lesen die Gruppen nur hierüber; der Vermerk ändert sich nicht.
+	 */
+	public static List<FieldConflict> conflictsOf(ConflictNote note) {
+		return note.fields().stream().map(BookingPayments::upgraded).toList();
+	}
+
+	private static FieldConflict upgraded(FieldConflict conflict) {
+		if (!FieldGroups.PAYMENT.equals(conflict.group()) || !hasOldKey(conflict.mine()) && !hasOldKey(conflict.theirs())) {
+			return conflict;
+		}
+		return new FieldConflict(FieldGroups.entryGroup(FieldGroups.PAYMENT, V1_ID), upgradedSlice(conflict.mine()),
+				upgradedSlice(conflict.theirs()));
+	}
+
+	private static boolean hasOldKey(ObjectNode slice) {
+		return slice.has(OLD_STATUS) || slice.has(OLD_AMOUNT) || slice.has(OLD_DATE);
+	}
+
+	private static ObjectNode upgradedSlice(ObjectNode slice) {
+		ObjectNode result = upgraded(slice);
+		if (!result.has(PAYMENTS)) {
+			result.putArray(PAYMENTS);
+		}
+		return result;
+	}
+
+	/** Ob die Konfliktgruppe einer Buchung ihre Zahlungen betrifft: die ganze Liste oder eine einzelne Zahlung. */
+	public static boolean isPaymentGroup(String group) {
+		return FieldGroups.PAYMENT.equals(group) || isSinglePayment(group);
+	}
+
+	/** Ob die Konfliktgruppe eine einzelne Zahlung ist ({@code payment:<id>}). */
+	public static boolean isSinglePayment(String group) {
+		return FieldGroups.splitEntryGroup(group).isPresent();
+	}
+
+	/**
+	 * Ob die Buchung in der Zahlungsgruppe den Stand des Ausschnitts hat: bei einer einzelnen Zahlung nur diese (oder ihr
+	 * Fehlen), sonst die ganze Liste. Verglichen wird die {@link #normalized(ObjectNode) Normalform}.
+	 *
+	 * @param group eine Gruppe nach {@link #isPaymentGroup}
+	 */
+	public static boolean carries(ObjectNode booking, String group, ObjectNode slice) {
+		ObjectNode now = normalized(booking);
+		ObjectNode wanted = normalized(slice);
+		return FieldGroups.splitEntryGroup(group)
+				.map(entry -> Objects.equals(paymentOf(now, entry[1]), paymentOf(wanted, entry[1])))
+				.orElseGet(() -> Objects.equals(now.get(PAYMENTS), wanted.get(PAYMENTS)));
+	}
+
+	/**
+	 * Die Zahlungen der Buchung mit der einen Zahlung aus dem Ausschnitt: Sie ersetzt die mit ihrer Kennung an deren
+	 * Stelle, kommt ans Ende, wenn es sie nicht gibt, und entfällt, wenn der Ausschnitt leer ist. Alle anderen bleiben.
+	 *
+	 * @param slice der Ausschnitt eines Vermerks der Gruppe {@code payment:<id>}
+	 * @return ein Ausschnitt mit der ganzen Liste {@code payments}
+	 * @throws IllegalStateException wenn der Ausschnitt weder leer ist noch die Zahlung enthält; sie gälte sonst still als
+	 *                               entfernt
+	 */
+	static ObjectNode withPayment(ObjectNode booking, String id, ObjectNode slice) {
+		JsonNode wanted = paymentOf(slice, id);
+		if (wanted == null && !(slice.path(PAYMENTS).isArray() && slice.path(PAYMENTS).isEmpty())) {
+			throw new IllegalStateException("Der Konflikt enthält deine Fassung der Zahlung nicht.");
+		}
+		ObjectNode result = booking.objectNode();
+		ArrayNode list = result.putArray(PAYMENTS);
+		boolean placed = false;
+		for (JsonNode payment : upgraded(booking).path(PAYMENTS)) {
+			if (!id.equals(payment.path(ID).asText())) {
+				list.add(payment);
+			} else if (wanted != null) {
+				list.add(wanted.deepCopy());
+				placed = true;
+			}
+		}
+		if (wanted != null && !placed) {
+			list.add(wanted.deepCopy());
+		}
+		return result;
+	}
+
+	/** Die Zahlung mit der Kennung; {@code null}, wenn es sie nicht gibt. */
+	private static JsonNode paymentOf(ObjectNode node, String id) {
+		for (JsonNode payment : node.path(PAYMENTS)) {
+			if (id.equals(payment.path(ID).asText())) {
+				return payment;
+			}
+		}
+		return null;
+	}
+
+	// <-- Konfliktvermerke
 }

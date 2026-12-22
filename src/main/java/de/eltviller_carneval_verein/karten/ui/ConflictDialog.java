@@ -349,8 +349,7 @@ public final class ConflictDialog {
 		// bei einer Halle nennen die Zusatzzeilen beide Fassungen; die Feldzeile hätte nur die Namen
 		List<FieldRow> fields = row.action() == ConflictList.Action.TAKE_MY_HALL && !lines.isEmpty() ? List.of() : row.fields();
 		for (FieldRow field : fields) {
-			String text = field.label() + ": dein Wert: " + field.mine() + " / gültig: " + field.valid();
-			box.getChildren().add(wrapped(text, column));
+			box.getChildren().add(wrapped(valuesText(field), column));
 		}
 		for (String line : lines) {
 			box.getChildren().add(wrapped(line, column));
@@ -362,6 +361,16 @@ public final class ConflictDialog {
 			box.getChildren().add(label);
 		}
 		return box;
+	}
+
+	/** Die beiden Werte einer Feldgruppe als Text; ein Wert aus mehreren Zeilen (mehrere Zahlungen) beginnt auf einer eigenen. */
+	static String valuesText(FieldRow field) {
+		return field.label() + ": dein Wert:" + onOwnLines(field.mine()) + (field.mine().contains("\n") ? "\n" : " / ")
+				+ "gültig:" + onOwnLines(field.valid());
+	}
+
+	private static String onOwnLines(String value) {
+		return (value.contains("\n") ? "\n" : " ") + value;
 	}
 
 	private Node actionCell(Row row, TableColumn<Row, Row> column) {
@@ -397,7 +406,7 @@ public final class ConflictDialog {
 	 */
 	private Node valueAction(Row row, FieldRow field, Availability available, boolean several, TableColumn<Row, Row> column) {
 		if (field.adopted()) {
-			Label adopted = new Label(several ? field.label() + ": übernommen" : "übernommen");
+			Label adopted = wrapped(several ? field.label() + ": übernommen" : "übernommen", column);
 			adopted.getStyleClass().add("conflict-adopted");
 			return adopted;
 		}
@@ -406,7 +415,7 @@ public final class ConflictDialog {
 		if (!several) {
 			return button;
 		}
-		Label caption = new Label(field.label() + ":");
+		Label caption = wrapped(field.label() + ":", column);
 		caption.getStyleClass().add("field-caption");
 		VBox box = new VBox(2, caption, button);
 		return box;

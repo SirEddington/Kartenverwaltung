@@ -12,6 +12,7 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
+import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -41,6 +42,8 @@ import de.eltviller_carneval_verein.karten.model.CashRegister;
 import de.eltviller_carneval_verein.karten.model.CashRegisters;
 import de.eltviller_carneval_verein.karten.model.Event;
 import de.eltviller_carneval_verein.karten.model.Hall;
+import de.eltviller_carneval_verein.karten.model.Payment;
+import de.eltviller_carneval_verein.karten.model.PaymentStatus;
 import de.eltviller_carneval_verein.karten.model.Presentation;
 import de.eltviller_carneval_verein.karten.model.Seat;
 import de.eltviller_carneval_verein.karten.model.SeatingPlan;
@@ -55,6 +58,7 @@ import de.eltviller_carneval_verein.karten.repository.StoreHallRepository;
 import de.eltviller_carneval_verein.karten.repository.TestRepositories;
 import de.eltviller_carneval_verein.karten.store.Change;
 import de.eltviller_carneval_verein.karten.store.ConflictNote;
+import de.eltviller_carneval_verein.karten.store.ConflictNote.FieldConflict;
 import de.eltviller_carneval_verein.karten.store.ContentGate;
 import de.eltviller_carneval_verein.karten.store.FaultyFileLayer;
 import de.eltviller_carneval_verein.karten.store.NioFileLayer;
@@ -1762,4 +1766,200 @@ class ConflictActionsTest {
 	}
 
 	// <-- Buchung ohne Platz statt Warten
+
+	// Zahlungen (KARV-199) -->
+
+	private static final LocalDate PAID_ON = LocalDate.of(2026, 12, 14);
+
+	private static Payment payment(String id, PaymentStatus method, Integer amount) {
+		return new Payment(id, method, amount, PAID_ON);
+	}
+
+	/** Beide Rechner kennen die Zahlungen p1 (Karte 15 €) und p2 (Bar 3 €) der Buchung auf dem ersten Sitz. */
+	private void bothKnowTwoPayments() {
+		a.seat(0).setPayments(List.of(payment("p1", PaymentStatus.CARD, 1500), payment("p2", PaymentStatus.CASH, 300)));
+		a.saveEvent();
+		settle();
+		assertEquals(a.seat(0).getPayments(), b.seat(0).getPayments());
+	}
+
+	private static List<String> groupsOf(Row row) {
+		return row.fields().stream().map(ConflictList.FieldRow::group).toList();
+	}
+
+	/** Abnahme 7: Strittig ist nur p1; die übrigen Zahlungen beider Seiten bleiben, wenn "b" seine Fassung übernimmt. */
+	@Test
+	void takeMyValueChangesOnlyThatPayment() throws IOException {
+		bothKnowTwoPayments();
+		a.seat(0).setPayments(List.of(payment("p1", PaymentStatus.CASH, 1500), payment("p2", PaymentStatus.CASH, 300),
+				payment("pa", PaymentStatus.CASH, 100)));
+		a.saveEvent();
+		b.seat(0).setPayments(List.of(payment("p1", PaymentStatus.CARD, 1400), payment("p2", PaymentStatus.CASH, 300),
+				payment("pb", PaymentStatus.TRANSFER, 200)));
+		b.saveEvent();
+		settle();
+		Row row = b.onlyRow();
+		assertEquals(List.of("payment:p1"), groupsOf(row));
+		assertEquals("Zahlung", row.fields().get(0).label());
+		assertEquals("Karte 14,00 € am 14.12.2026", row.fields().get(0).mine());
+		assertEquals("Bar 15,00 € am 14.12.2026", row.fields().get(0).valid());
+		assertTrue(b.actions().availability(row).enabled());
+
+		b.actions().takeMyValue(row, "payment:p1");
+
+		List<Payment> expected = List.of(payment("p1", PaymentStatus.CARD, 1400), payment("p2", PaymentStatus.CASH, 300),
+				payment("pa", PaymentStatus.CASH, 100), payment("pb", PaymentStatus.TRANSFER, 200));
+		assertEquals(expected, b.seat(0).getPayments());
+		assertEquals(4, b.sync.unitState(b.seatUnit(0)).current().payload().get("payments").size());
+		assertEquals(List.of(), b.sync.openConflicts());
+		settle();
+		assertEquals(expected, a.seat(0).getPayments(), "der andere Rechner bekommt die neue Fassung");
+	}
+
+	/** Zwei strittige Zahlungen: "b" hat p1 geändert und p2 entfernt, "a" beide geändert. Jede wird für sich übernommen. */
+	@Test
+	void isAdoptedPerPayment() {
+		bothKnowTwoPayments();
+		a.seat(0).setPayments(List.of(payment("p1", PaymentStatus.CASH, 1500), payment("p2", PaymentStatus.CASH, 400)));
+		a.saveEvent();
+		b.seat(0).setPayments(List.of(payment("p1", PaymentStatus.CARD, 1400)));
+		b.saveEvent();
+		settle();
+		Row row = b.onlyRow();
+		ConflictActions actions = b.actions();
+		assertEquals(List.of("payment:p1", "payment:p2"), groupsOf(row));
+		assertEquals("(entfernt)", row.fields().get(1).mine());
+		assertEquals(List.of(false, false), row.fields().stream().map(ConflictList.FieldRow::adopted).toList());
+
+		actions.takeMyValue(row, "payment:p2");
+
+		assertEquals(List.of(payment("p1", PaymentStatus.CASH, 1500)), b.seat(0).getPayments());
+		Row after = b.onlyRow();
+		assertEquals(List.of(false, true), after.fields().stream().map(ConflictList.FieldRow::adopted).toList(),
+				"die Zeile bleibt offen, nur p2 ist übernommen");
+		assertThrows(IllegalStateException.class, () -> actions.takeMyValue(after, "payment:p2"));
+
+		actions.takeMyValue(after, "payment:p1");
+
+		assertEquals(List.of(payment("p1", PaymentStatus.CARD, 1400)), b.seat(0).getPayments());
+		assertEquals(List.of(), b.sync.openConflicts(), "mit der letzten Zahlung ist die Zeile bestätigt");
+	}
+
+	/** "Meine" geändert, "Deren" entfernt: Die Zahlung ist zunächst weg, und das Übernehmen stellt sie wieder her. */
+	@Test
+	void takeMyValueBringsBackAPaymentTheOtherSideRemoved() {
+		bothKnowTwoPayments();
+		a.seat(0).setPayments(List.of(payment("p2", PaymentStatus.CASH, 300)));
+		a.saveEvent();
+		b.seat(0).setPayments(List.of(payment("p1", PaymentStatus.CARD, 1400), payment("p2", PaymentStatus.CASH, 300)));
+		b.saveEvent();
+		settle();
+		Row row = b.onlyRow();
+		assertEquals("(entfernt)", row.fields().get(0).valid());
+		assertEquals(List.of(payment("p2", PaymentStatus.CASH, 300)), b.seat(0).getPayments());
+
+		b.actions().takeMyValue(row, "payment:p1");
+
+		assertEquals(List.of(payment("p2", PaymentStatus.CASH, 300), payment("p1", PaymentStatus.CARD, 1400)),
+				b.seat(0).getPayments());
+		assertEquals(List.of(), b.sync.openConflicts());
+	}
+
+	@Test
+	void failedTakeMyValueOfAPaymentPutsTheListBack() {
+		bothKnowTwoPayments();
+		a.seat(0).setPayments(List.of(payment("p1", PaymentStatus.CASH, 1500), payment("p2", PaymentStatus.CASH, 300)));
+		a.saveEvent();
+		b.seat(0).setPayments(List.of(payment("p1", PaymentStatus.CARD, 1400), payment("p2", PaymentStatus.CASH, 300)));
+		b.saveEvent();
+		settle();
+		List<Payment> before = b.seat(0).getPayments();
+
+		assertThrows(IllegalStateException.class,
+				() -> b.actions(saved -> false, hall -> true).takeMyValue(b.onlyRow(), "payment:p1"));
+
+		assertEquals(before, b.seat(0).getPayments());
+		assertEquals(1, b.sync.openConflicts().size());
+	}
+
+	/** Derselbe Konflikt, wie der Vermerk mit anderen Feldgruppen aussähe. */
+	private static OpenConflict withFields(OpenConflict conflict, FieldConflict... fields) {
+		ConflictNote note = conflict.note();
+		return new OpenConflict(conflict.id(), conflict.unit(), conflict.at(), conflict.saveId(),
+				new ConflictNote(note.kind(), note.affected(), note.other(), List.of(fields), note.moved(), note.place(),
+						note.dropped(), note.lostSave()),
+				null);
+	}
+
+	private Row rowOf(OpenConflict conflict) {
+		return new ConflictList(() -> List.of(conflict), UnitKey::relativePath, b.actions()::isAdopted, hallId -> null).rows()
+				.get(0);
+	}
+
+	/** Ein Vermerk aus v1.1 gilt der umgewandelten Zahlung "v1"; eine inzwischen ergänzte Zahlung bleibt. */
+	@Test
+	void takeMyValueOfAnOldNoteChangesOnlyTheConvertedPayment() {
+		Row real = commentConflict();
+		b.seat(0).setPayments(List.of(new Payment("v1", PaymentStatus.CARD, 1500, null), payment("p2", PaymentStatus.CASH, 300)));
+		b.saveEvent();
+		ObjectNode mine = JsonNodeFactory.instance.objectNode().put("paymentStatus", "CASH").put("paidAmount", 1200)
+				.put("paymentDate", "2026-12-14");
+		ObjectNode theirs = JsonNodeFactory.instance.objectNode().put("paymentStatus", "CARD").put("paidAmount", 1500);
+		Row row = rowOf(withFields(real.conflict(), new FieldConflict("payment", mine, theirs)));
+		assertEquals(List.of("payment:v1"), groupsOf(row));
+		assertFalse(row.fields().get(0).adopted());
+		assertTrue(b.actions().isAdopted(withFields(real.conflict(), new FieldConflict("payment", theirs, mine)), "payment:v1"));
+
+		b.actions().takeMyValue(row, "payment:v1");
+
+		assertEquals(List.of(payment("v1", PaymentStatus.CASH, 1200), payment("p2", PaymentStatus.CASH, 300)),
+				b.seat(0).getPayments());
+		assertEquals(List.of(), b.sync.openConflicts());
+	}
+
+	/** Eine ganze strittige Liste im neuen Format ist kein alter Vermerk; auch die Liste ohne Zahlungen ist ein Wert. */
+	@Test
+	void takeMyValueOfTheWholeListSetsTheList() {
+		Row real = commentConflict();
+		b.seat(0).setPayments(List.of(payment("p1", PaymentStatus.CARD, 1500), payment("p2", PaymentStatus.CASH, 300)));
+		b.saveEvent();
+		ObjectNode none = JsonNodeFactory.instance.objectNode();
+		ObjectNode two = b.repository.payloadOf(b.seatUnit(0)).deepCopy().retain("payments");
+		OpenConflict conflict = withFields(real.conflict(), new FieldConflict("payment", none, two),
+				new FieldConflict("comment", none.deepCopy().put("comment", "von B"), none.deepCopy().put("comment", "von A")));
+		Row row = rowOf(conflict);
+		assertEquals(List.of("payment", "comment"), groupsOf(row));
+		assertFalse(b.actions().isAdopted(conflict, "payment"));
+		assertTrue(b.actions().isAdopted(withFields(conflict, new FieldConflict("payment", two, none)), "payment"));
+
+		b.actions().takeMyValue(row, "payment");
+
+		assertEquals(List.of(), b.seat(0).getPayments());
+		assertTrue(b.actions().isAdopted(conflict, "payment"));
+		b.actions().takeMyValue(row, "comment");
+		assertEquals(List.of(), b.sync.openConflicts(), "beide Gruppen sind übernommen");
+	}
+
+	/** Auf dem Sitz lebt inzwischen eine andere Buchung mit der gleichen Zahlung "v1": Übernommen ist nichts. */
+	@Test
+	void paymentOfAnotherBookingIsNotAdopted() {
+		Row real = commentConflict();
+		Payment v1 = new Payment("v1", PaymentStatus.CASH, 1500, null);
+		b.seat(0).setPayments(List.of(v1));
+		b.saveEvent();
+		ObjectNode mine = JsonNodeFactory.instance.objectNode().put("paymentStatus", "CASH").put("paidAmount", 1500);
+		ObjectNode theirs = JsonNodeFactory.instance.objectNode().put("paymentStatus", "NONE");
+		OpenConflict conflict = withFields(real.conflict(), new FieldConflict("payment", mine, theirs));
+		assertTrue(b.actions().isAdopted(conflict, "payment:v1"));
+
+		b.seat(0).clearCustomerData();
+		b.seat(0).setLastName("Neu");
+		b.seat(0).setPayments(List.of(v1));
+		b.saveEvent();
+
+		assertFalse(b.actions().isAdopted(conflict, "payment:v1"));
+		assertFalse(b.actions().availability(rowOf(conflict)).enabled());
+	}
+
+	// <-- Zahlungen
 }
