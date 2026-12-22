@@ -168,7 +168,7 @@ class StoreEventRepositoryPaymentsLockTest {
 		OldStock stock = oldStock();
 		StoreEventRepository repository = TestRepositories.events(stock.sync());
 		Event loaded = repository.loadEvents().get(0);
-		assertEquals(List.of(new Payment(BookingPayments.V1_ID, PaymentStatus.CASH, 1500, LocalDate.of(2026, 12, 1))),
+		assertEquals(List.of(new Payment(Payment.V1_ID, PaymentStatus.CASH, 1500, LocalDate.of(2026, 12, 1))),
 				bookingNamed(loaded, "Meier").getPayments());
 		assertEquals(Set.of(), repository.locallyChangedUnits());
 		long before = filesIn(stock.appData());

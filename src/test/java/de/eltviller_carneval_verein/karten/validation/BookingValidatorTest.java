@@ -13,8 +13,8 @@ import de.eltviller_carneval_verein.karten.model.Booking;
 import de.eltviller_carneval_verein.karten.model.Event;
 import de.eltviller_carneval_verein.karten.model.Payment;
 import de.eltviller_carneval_verein.karten.model.PaymentStatus;
-import de.eltviller_carneval_verein.karten.model.TestPayments;
 import de.eltviller_carneval_verein.karten.model.Presentation;
+import de.eltviller_carneval_verein.karten.model.TestPayments;
 import de.eltviller_carneval_verein.karten.util.MoneyFormat;
 
 class BookingValidatorTest {
@@ -181,6 +181,26 @@ class BookingValidatorTest {
 		assertEquals(1, messages(reservedWith(cash(1250, PAST), cash(200, PAST)), "SEA-020").size(), "zu viel");
 		assertEquals(1, messages(reservedWith(cash(1250, PAST), cash(-1250, PAST)), "SEA-020").size(), "erstattet");
 		assertTrue(BookingValidator.validate(reservedWith(cash(500, PAST), cash(750, PAST)), TODAY).isEmpty(), "Summe passt");
+	}
+
+	/** Schon ein Cent zählt; eine Zahlung über 0 € zum Preis 0 € passt. */
+	@Test
+	void sea020StartsAtOneCent() {
+		assertEquals(1, messages(reservedWith(cash(1249, PAST)), "SEA-020").size(), "ein Cent zu wenig");
+		assertEquals(1, messages(reservedWith(cash(1000, PAST), cash(251, PAST)), "SEA-020").size(), "ein Cent zu viel");
+
+		Booking free = reservedWith(cash(0, PAST));
+		free.setPrice(0);
+		assertEquals(List.of(), messages(free, "SEA-020"));
+	}
+
+	/** Die Grenze gilt je Zahlung, nicht für ihre Summe. */
+	@Test
+	void sea021LooksAtEachPayment() {
+		Booking onlySum = reservedWith(cash(60_000, PAST), cash(60_000, PAST));
+		assertEquals(List.of(), messages(onlySum, "SEA-021"), "nur die Summe liegt darüber");
+		Booking onlyOne = reservedWith(cash(100_001, PAST), cash(-100_000, PAST));
+		assertEquals(1, messages(onlyOne, "SEA-021").size(), "nur eine liegt darüber");
 	}
 
 	@Test

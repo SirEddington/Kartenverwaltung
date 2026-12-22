@@ -35,8 +35,8 @@ final class TicketEdits {
 
 		static Values of(Booking booking) {
 			return new Values(booking.getLastName(), booking.getFirstName(), booking.getEMail(), booking.getComment(),
-					booking.getPayments().stream().map(Payment::copy).toList(), booking.getPrice(), booking.isCollected(),
-					booking.getReservationDate(), booking.getCollectionDate());
+					booking.getPayments(), booking.getPrice(), booking.isCollected(), booking.getReservationDate(),
+					booking.getCollectionDate());
 		}
 	}
 

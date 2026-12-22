@@ -1027,6 +1027,12 @@ to a user), because a payment too many is visible and a missing one is not.
 - The other fields of a booking have the same weakness since KARV-98: a value that one workstation sets and takes back,
   for example "Abgeholt" or a comment, can come back without a note. Only payments are covered, because they change the
   expected cash.
+- If several conflict resolutions are lost one after another, a removal may no longer be provable. The payment then comes
+  back visibly; nothing is lost.
+
+**Known limit of a moved booking**, older than this change (KARV-98, KARV-209): if two workstations change the same
+booking while a third one moves it, one of the two changes can be lost without a note, because at the target
+`BookingTrail.follow` reads only versions written by users. This affects all fields, also payments.
 
 ## Feedback through a Jira Service Management portal (KARV-139)
 

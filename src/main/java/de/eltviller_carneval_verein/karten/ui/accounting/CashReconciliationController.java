@@ -30,11 +30,11 @@ import de.eltviller_carneval_verein.karten.ui.EditingUnits;
 import de.eltviller_carneval_verein.karten.ui.EventSaver;
 import de.eltviller_carneval_verein.karten.ui.LiveViews;
 import de.eltviller_carneval_verein.karten.ui.LiveViews.Registration;
-import de.eltviller_carneval_verein.karten.util.MoneyFormat;
 import de.eltviller_carneval_verein.karten.ui.UiColors;
 import de.eltviller_carneval_verein.karten.ui.accounting.CashFigures.Figures;
 import de.eltviller_carneval_verein.karten.ui.accounting.CashFigures.Soll;
 import de.eltviller_carneval_verein.karten.ui.input.SpinnerInput;
+import de.eltviller_carneval_verein.karten.util.MoneyFormat;
 import de.eltviller_carneval_verein.karten.validation.EntityLabels;
 import javafx.fxml.FXML;
 import javafx.scene.control.Button;
@@ -378,10 +378,10 @@ public class CashReconciliationController implements ContentController, Exportab
 			table.addCell(PdfCellUtils.headerCell("Anzahl", headerFont));
 			table.addCell(PdfCellUtils.headerCell("Soll", headerFont));
 
-			addRow(table, "Bar", String.valueOf(soll.cashCount()), formatCents(soll.cashCents()), cellFont);
-			addRow(table, "Karte", String.valueOf(soll.cardCount()), formatCents(soll.cardCents()), cellFont);
-			addRow(table, "Überweisung", String.valueOf(soll.transferCount()), formatCents(soll.transferCents()), cellFont);
-			addRow(table, "Gesamt", String.valueOf(soll.totalCount()), formatCents(soll.totalCents()), boldCellFont);
+			addRow(table, "Bar", soll.cashCount(), soll.cashCents(), cellFont);
+			addRow(table, "Karte", soll.cardCount(), soll.cardCents(), cellFont);
+			addRow(table, "Überweisung", soll.transferCount(), soll.transferCents(), cellFont);
+			addRow(table, "Gesamt", soll.totalCount(), soll.totalCents(), boldCellFont);
 
 			document.add(table);
 
@@ -417,10 +417,10 @@ public class CashReconciliationController implements ContentController, Exportab
 		return istCents == null ? "" : formatCents(istCents - soll.cashCents());
 	}
 
-	private void addRow(PdfPTable table, String label, String count, String soll, Font font) {
+	private void addRow(PdfPTable table, String label, int count, long cents, Font font) {
 		table.addCell(PdfCellUtils.bodyCell(label, font));
-		table.addCell(PdfCellUtils.bodyCell(count, font));
-		table.addCell(PdfCellUtils.bodyCell(soll, font));
+		table.addCell(PdfCellUtils.bodyCell(String.valueOf(count), font));
+		table.addCell(PdfCellUtils.bodyCell(formatCents(cents), font));
 	}
 
 	@Override

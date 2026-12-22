@@ -51,8 +51,7 @@ public final class Payments {
 			return false;
 		}
 		Payment only = booking.getPayments().get(0);
-		booking.setPayments(List.of(only.with(method, only.getAmount(), only.getDate())));
-		return true;
+		return change(booking, only.getId(), method, only.getAmount(), only.getDate());
 	}
 
 	/** Entfernt alle Zahlungen. */
@@ -107,7 +106,7 @@ public final class Payments {
 	}
 
 	private static void requireMethod(PaymentStatus method) {
-		if (method == null || method == PaymentStatus.NONE) {
+		if (method == null || !method.isMethod()) {
 			throw new IllegalArgumentException("Eine Zahlung braucht eine Zahlungsart.");
 		}
 	}
@@ -123,19 +122,14 @@ public final class Payments {
 	}
 
 	/**
-	 * Die Verteilung: die Teile in der Reihenfolge ihrer Entstehung, die Summe der offenen Reste, die Summe der
-	 * eingetragenen Beträge und der Rest, der je Buchung nach der Verteilung offen bleibt.
+	 * Die Verteilung: die Teile in der Reihenfolge ihrer Entstehung, die Summe der offenen Reste (vor der Verteilung) und
+	 * die Summe der eingetragenen Beträge.
 	 */
-	public record Plan(List<Share> shares, long openCents, long enteredCents, Map<Booking, Integer> rests) {
+	public record Plan(List<Share> shares, long openCents, long enteredCents) {
 
 		/** Ob mehr eingetragen ist, als offen ist; dann lässt sich der Plan nicht anwenden. */
 		public boolean exceedsOpen() {
 			return enteredCents > openCents;
-		}
-
-		/** Der Rest, der der Buchung nach dem Anwenden offen bleibt; 0, wenn bei ihr nichts offen war. */
-		public int restOf(Booking booking) {
-			return rests.getOrDefault(booking, 0);
 		}
 	}
 
@@ -197,7 +191,7 @@ public final class Payments {
 				}
 			}
 		}
-		return new Plan(List.copyOf(shares), openCents, enteredCents, rests);
+		return new Plan(List.copyOf(shares), openCents, enteredCents);
 	}
 
 	/**

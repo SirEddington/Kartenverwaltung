@@ -1,10 +1,8 @@
 package de.eltviller_carneval_verein.karten.util;
 
-import java.util.List;
 import java.util.stream.Collectors;
 
 import de.eltviller_carneval_verein.karten.model.Booking;
-import de.eltviller_carneval_verein.karten.model.Payment;
 import de.eltviller_carneval_verein.karten.model.PaymentStatus;
 
 /**
@@ -20,30 +18,29 @@ public final class PaymentState {
 
 	/** Der Stand der Buchung mit ihrem geltenden Preis. */
 	public static String text(Booking booking) {
-		return text(booking.isReserved(), booking.getEffectivePrice(), booking.getPayments(), null);
+		return text(booking.isReserved(), booking.getEffectivePrice(), booking.hasPayments(), booking.getPaidCents());
 	}
 
 	/**
 	 * Der Stand zu Werten, die (noch) nicht in einer Buchung stehen.
 	 *
-	 * @param reserved        ob ein Nachname eingetragen ist
-	 * @param priceCents      der Preis
-	 * @param payments        die Zahlungen
-	 * @param amountlessPrice Betrag, mit dem eine Zahlung ohne Betrag (aus v1.1) zählt; {@code null}: {@code priceCents}
+	 * @param reserved    ob ein Nachname eingetragen ist
+	 * @param priceCents  der Preis
+	 * @param hasPayments ob es mindestens eine Zahlung gibt, auch eine über 0 €
+	 * @param paidCents   die Summe der Zahlungen
 	 */
-	public static String text(boolean reserved, int priceCents, List<Payment> payments, Integer amountlessPrice) {
-		if (payments.isEmpty()) {
+	public static String text(boolean reserved, int priceCents, boolean hasPayments, long paidCents) {
+		if (!hasPayments) {
 			if (!reserved) {
 				return "Frei";
 			}
 			return priceCents == 0 ? FREE_TICKET : "Reserviert";
 		}
-		int amountless = amountlessPrice == null ? priceCents : amountlessPrice;
-		int open = priceCents - payments.stream().mapToInt(payment -> payment.getAmount() == null ? amountless : payment.getAmount()).sum();
+		long open = priceCents - paidCents;
 		if (open == 0) {
 			return "Bezahlt";
 		}
-		return open > 0 ? "Noch " + MoneyFormat.formatCents(open) + " offen" : MoneyFormat.formatCents(-(long) open) + " zu erstatten";
+		return open > 0 ? "Noch " + MoneyFormat.formatCents(open) + " offen" : MoneyFormat.formatCents(-open) + " zu erstatten";
 	}
 
 	/** Die Arten der Zahlungen, jede einmal ("Bar + Karte"); ohne Zahlung "Freikarte" bzw. "Offen". */

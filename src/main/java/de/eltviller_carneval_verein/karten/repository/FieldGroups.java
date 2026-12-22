@@ -27,7 +27,7 @@ final class FieldGroups {
 			group("customer", "lastName", "firstName", "email"),
 			group("place", "seatId", "rowLabel", "tableNumber", "seatNumber", "category", "wheelchairAccessible",
 					"unassigned"),
-			group(PAYMENT, "payments"),
+			group(PAYMENT, BookingPayments.PAYMENTS),
 			group("collection", "collected", "collectionDate"),
 			group("price", "price"),
 			group("reservation", "reservationDate"),
@@ -102,18 +102,12 @@ final class FieldGroups {
 	}
 
 	/**
-	 * Zerlegt den Namen aus {@link #entryGroup} in Gruppe und Kennung des Eintrags; leer, wenn er keinen Eintrag nennt
-	 * (eine ganze Gruppe oder ein unbekanntes Feld, dessen Name zufällig einen Doppelpunkt enthält).
+	 * Die Kennung der Zahlung, wenn der Name aus {@link #entryGroup} eine einzelne nennt; sonst leer (eine ganze Gruppe oder
+	 * ein unbekanntes Feld, dessen Name zufällig einen Doppelpunkt enthält).
 	 */
-	static Optional<String[]> splitEntryGroup(String group) {
-		int separator = group.indexOf(ENTRY_SEPARATOR);
-		if (separator < 0 || separator == group.length() - 1) {
-			return Optional.empty();
-		}
-		String name = group.substring(0, separator);
-		List<String> fields = BOOKING.get(name);
-		return fields != null && fields.size() == 1 && listKey(fields.get(0)).isPresent()
-				? Optional.of(new String[] { name, group.substring(separator + 1) })
+	static Optional<String> paymentIdOf(String group) {
+		String prefix = entryGroup(PAYMENT, "");
+		return group.startsWith(prefix) && group.length() > prefix.length() ? Optional.of(group.substring(prefix.length()))
 				: Optional.empty();
 	}
 

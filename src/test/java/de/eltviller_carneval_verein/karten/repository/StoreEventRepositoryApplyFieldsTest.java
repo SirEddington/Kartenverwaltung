@@ -221,7 +221,7 @@ class StoreEventRepositoryApplyFieldsTest {
 
 		Booking read = repository.readBooking(old);
 
-		assertEquals(List.of(new Payment(BookingPayments.V1_ID, PaymentStatus.CARD, 1500, LocalDate.of(2026, 12, 1))),
+		assertEquals(List.of(new Payment(Payment.V1_ID, PaymentStatus.CARD, 1500, LocalDate.of(2026, 12, 1))),
 				read.getPayments());
 		assertTrue(read.getUnknown().isEmpty(), read.getUnknown().asMap().toString());
 	}
@@ -231,7 +231,7 @@ class StoreEventRepositoryApplyFieldsTest {
 	void applyFieldsReadsOldFieldsAsOnePayment() {
 		repository.applyFields(saleUnit, node().put("paymentStatus", "CASH").put("paidAmount", 1200));
 
-		assertEquals(List.of(new Payment(BookingPayments.V1_ID, PaymentStatus.CASH, 1200, null)), sale.getPayments());
+		assertEquals(List.of(new Payment(Payment.V1_ID, PaymentStatus.CASH, 1200, null)), sale.getPayments());
 		assertTrue(sale.getUnknown().isEmpty(), sale.getUnknown().asMap().toString());
 		assertEquals("Müller", sale.getLastName());
 	}

@@ -35,7 +35,7 @@ Kartenverwaltung/
     │   │   ├── GlobalErrorHandler.java   Uncaught exception dialog (SYS-001)
     │   │   ├── model/        (27 classes)
     │   │   ├── validation/   (29 classes)
-    │   │   ├── repository/   (38 classes)
+    │   │   ├── repository/   (39 classes)
     │   │   ├── store/        (74 classes)
     │   │   ├── tracking/     (2 classes)
     │   │   ├── settings/     (3 classes)
@@ -89,8 +89,8 @@ New issue enums must be registered in `IssueConventionsTest`.
 `EventRepository`/`HallRepository` interfaces with `Store*Repository` implementations, unit mapping (`UnitMapper`,
 `UnitBaseline`), merging foreign versions into the cache (`EventMerge`, `ForeignBacklog`, `ForeignBatch`,
 `ForeignDecision`, `ForeignResult`, `Deferral`), conflict policies (`*Policy`, `ConflictPolicies`, `FieldMerge`,
-`FieldGroups`, `PolicyRules`, `BookingTrail`, `BookingFate`, `CashRegisterPolicy`), converting the payment fields of
-1.1 and marking bookings for the lock (`BookingPayments`), content rules for the store's gate
+`FieldGroups`, `PolicyRules`, `BookingTrail`, `BookingFate`, `RemovedPayments`, `CashRegisterPolicy`), converting the
+payment fields of 1.1 and marking bookings for the lock (`BookingPayments`), content rules for the store's gate
 (`ContentRules`), the lock for 1.1 on the event head (`HeadRequires`), restore planning (`RestorePlanner`,
 `RestorePlan`, `SavePoint`, `Restored`) with the rule that registers stay (`CashRestore`, `CountedCash`), locked cash
 register units (`LockedCashRegister`), `LockedUnitException`, listeners, and

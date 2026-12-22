@@ -33,13 +33,13 @@ import de.eltviller_carneval_verein.karten.model.Booking;
 import de.eltviller_carneval_verein.karten.model.Hall;
 import de.eltviller_carneval_verein.karten.model.Payment;
 import de.eltviller_carneval_verein.karten.model.PaymentStatus;
-import de.eltviller_carneval_verein.karten.model.TestPayments;
 import de.eltviller_carneval_verein.karten.model.Presentation;
 import de.eltviller_carneval_verein.karten.model.Seat;
 import de.eltviller_carneval_verein.karten.model.SeatingPlan;
 import de.eltviller_carneval_verein.karten.model.Syncs;
 import de.eltviller_carneval_verein.karten.model.Table;
 import de.eltviller_carneval_verein.karten.model.TableRow;
+import de.eltviller_carneval_verein.karten.model.TestPayments;
 import de.eltviller_carneval_verein.karten.store.Change;
 import de.eltviller_carneval_verein.karten.store.ConflictInput;
 import de.eltviller_carneval_verein.karten.store.ConflictInput.Sibling;
@@ -1494,7 +1494,7 @@ class BookingPolicyTest {
 	/** Bar bezahlt mit dem Betrag {@code paidAmount}. */
 	private static Consumer<Booking> paid(int paidAmount) {
 		// feste Kennung: unabhängig gebaute Buchungen müssen gleich sein
-		return b -> TestPayments.pay(b, Payment.V1_ID, PaymentStatus.CASH, paidAmount, null);
+		return b -> TestPayments.add(b, Payment.V1_ID, PaymentStatus.CASH, paidAmount, null);
 	}
 
 	private static Consumer<Booking> price(Integer cents) {
@@ -1563,13 +1563,12 @@ class BookingPolicyTest {
 		// schon bezahlt: Meine ändert den Preis (die Abweichung meldet SEA-020), Deren nur die Zahlart
 		Version base = version(THIRD, booking("x", "s1", both(price(2000), paid(2000))));
 		Version mine = version(OWN, booking("x", "s1", both(price(2500), paid(2000))));
-		Version theirs = version(OTHER, booking("x", "s1", both(price(2000), both(paid(2000), b -> TestPayments.pay(b, PaymentStatus.CARD)))));
+		Consumer<Booking> byCard = both(paid(2000), b -> TestPayments.replaceMethod(b, PaymentStatus.CARD));
+		Version theirs = version(OTHER, booking("x", "s1", both(price(2000), byCard)));
 
 		Resolution resolution = POLICY.resolve(input(S1, base, mine, theirs, theirs));
 
-		assertEquals(
-				written(booking("x", "s1", both(price(2500), both(paid(2000), b -> TestPayments.pay(b, PaymentStatus.CARD))))),
-				resolution.payload());
+		assertEquals(written(booking("x", "s1", both(price(2500), byCard))), resolution.payload());
 		assertNull(resolution.note());
 	}
 

@@ -298,7 +298,7 @@ class BookingTest {
 	void verkaufsdaten_werden_gespeichert_und_geladen() throws IOException {
 		Booking booking = bookingAt("A", 3, 1);
 		booking.setReservationDate(LocalDate.of(2026, 10, 1));
-		Payment payment = TestPayments.pay(booking, PaymentStatus.CASH, null, LocalDate.of(2026, 10, 20));
+		Payment payment = TestPayments.add(booking, PaymentStatus.CASH, null, LocalDate.of(2026, 10, 20));
 		booking.setCollectionDate(LocalDate.of(2026, 11, 7));
 		ObjectMapper mapper = JsonMapperFactory.create();
 
@@ -313,7 +313,7 @@ class BookingTest {
 	}
 
 	@Test
-	void aeltere_Datei_ohne_verkaufsdaten_laedt_mit_null() throws IOException {
+	void aeltere_Datei_ohne_verkaufsdaten_und_paidAmount_laedt_mit_null() throws IOException {
 		Booking loaded = readOld("{\"lastName\":\"Müller\",\"paymentStatus\":\"CASH\"}");
 
 		assertNull(loaded.getReservationDate());
@@ -325,7 +325,7 @@ class BookingTest {
 	@Test
 	void paidAmount_wird_gespeichert_und_geladen() throws IOException {
 		Booking booking = bookingAt("A", 3, 1);
-		Payment payment = TestPayments.pay(booking, PaymentStatus.CASH, 1750, null);
+		Payment payment = TestPayments.add(booking, PaymentStatus.CASH, 1750, null);
 		ObjectMapper mapper = JsonMapperFactory.create();
 
 		String json = mapper.writeValueAsString(booking);
@@ -334,13 +334,6 @@ class BookingTest {
 		// der Betrag steht an der Zahlung (KARV-199)
 		assertEquals(1750, mapper.readTree(json).at("/payments/0/amount").asInt(), json);
 		assertEquals(List.of(payment), loaded.getPayments());
-	}
-
-	@Test
-	void aeltere_Datei_ohne_paidAmount_laedt_mit_null() throws IOException {
-		Booking loaded = readOld("{\"lastName\":\"Müller\",\"paymentStatus\":\"CASH\"}");
-
-		assertEquals(List.of(new Payment(Payment.V1_ID, PaymentStatus.CASH, null, null)), loaded.getPayments());
 	}
 
 	/** Liest eine Buchung aus v1.1 wie der Mapper: erst umgewandelt (KARV-199). */
@@ -352,7 +345,7 @@ class BookingTest {
 	@Test
 	void clearCustomerData_leert_paidAmount() {
 		Booking booking = bookingAt("A", 3, 1);
-		TestPayments.pay(booking, PaymentStatus.CASH, 1750, null);
+		TestPayments.add(booking, PaymentStatus.CASH, 1750, null);
 
 		booking.clearCustomerData();
 
@@ -451,7 +444,7 @@ class BookingTest {
 		Booking booking = bookingAt("A", 3, 2);
 		booking.setReservationDate(LocalDate.of(2026, 10, 1));
 		// das Datum der Zahlung steht an der Zahlung (KARV-199)
-		Payment payment = TestPayments.pay(booking, PaymentStatus.CASH, null, LocalDate.of(2026, 10, 2));
+		Payment payment = TestPayments.add(booking, PaymentStatus.CASH, null, LocalDate.of(2026, 10, 2));
 		booking.setCollectionDate(LocalDate.of(2026, 10, 3));
 
 		Booking copy = booking.copy();
@@ -477,7 +470,7 @@ class BookingTest {
 		booking.setCategory("Premium");
 		booking.setWheelchairAccessible(true);
 		booking.setPrice(1800);
-		Payment payment = TestPayments.pay(booking, PaymentStatus.CASH, 1234, null);
+		Payment payment = TestPayments.add(booking, PaymentStatus.CASH, 1234, null);
 		booking.setCollected(true);
 		booking.setLastName("Müller");
 		booking.setFirstName("Anna");

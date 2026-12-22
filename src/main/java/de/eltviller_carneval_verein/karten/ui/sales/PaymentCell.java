@@ -167,6 +167,14 @@ public final class PaymentCell {
 
 	// ---- Betrag und Datum ----
 
+	/** Der gezahlte Betrag in Euro für die Zelle; {@code null} (leere Zelle) ohne Zahlung. */
+	public static Double paidEuros(Booking booking) {
+		if (!booking.hasPayments()) {
+			return null;
+		}
+		return booking.getPaidCents() / 100.0;
+	}
+
 	/** Ob sich Betrag und Datum in der Tabelle ändern lassen: nur bei genau einer Zahlung ist klar, welche gemeint ist. */
 	public static boolean hasOnePayment(Booking booking) {
 		return booking.getPayments().size() == 1;

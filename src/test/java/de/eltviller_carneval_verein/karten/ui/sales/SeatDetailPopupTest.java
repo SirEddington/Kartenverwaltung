@@ -1,5 +1,6 @@
 package de.eltviller_carneval_verein.karten.ui.sales;
 
+import static de.eltviller_carneval_verein.karten.model.TestPayments.payments;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -57,10 +58,6 @@ class SeatDetailPopupTest {
 		booking.setLastName("Müller");
 		booking.setPrice(price);
 		return booking;
-	}
-
-	private static List<String> payments(Booking booking) {
-		return booking.getPayments().stream().map(p -> p.getMethod() + " " + p.getAmount() + " " + p.getDate()).toList();
 	}
 
 	/** Der offene Dialog über einem Fenster mit Fußzeile (ohne sie käme jede Meldung als modaler Dialog). */

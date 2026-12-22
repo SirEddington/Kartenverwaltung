@@ -30,9 +30,7 @@ public final class Payment {
 
 	private final String id;
 	private final PaymentStatus method;
-	@JsonInclude(JsonInclude.Include.NON_NULL)
 	private final Integer amount; // in Cent; null bei einer Zahlung aus v1.1 ohne Betrag
-	@JsonInclude(JsonInclude.Include.NON_NULL)
 	private final LocalDate date;
 
 	@JsonCreator
@@ -85,6 +83,11 @@ public final class Payment {
 	@JsonInclude(JsonInclude.Include.NON_NULL)
 	public LocalDate getDate() {
 		return date;
+	}
+
+	/** Der Betrag in Cent; eine Zahlung ohne Betrag (aus v1.1) zählt mit {@code price}. */
+	public int amountOr(int price) {
+		return amount != null ? amount : price;
 	}
 
 	/** Eine Kopie mit anderer Art, anderem Betrag und anderem Datum, aber gleicher Kennung und gleichen unbekannten Feldern. */

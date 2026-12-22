@@ -10,8 +10,8 @@ import de.eltviller_carneval_verein.karten.model.Booking;
 import de.eltviller_carneval_verein.karten.model.Event;
 import de.eltviller_carneval_verein.karten.model.Payment;
 import de.eltviller_carneval_verein.karten.model.PaymentStatus;
-import de.eltviller_carneval_verein.karten.model.TestPayments;
 import de.eltviller_carneval_verein.karten.model.Presentation;
+import de.eltviller_carneval_verein.karten.model.TestPayments;
 
 class BookingTotalsTest {
 
@@ -162,7 +162,7 @@ class BookingTotalsTest {
 		presentation.changePrice(1000);
 		Booking paidLess = booking(1);
 		paidLess.setLastName("A");
-		TestPayments.pay(paidLess, PaymentStatus.CASH, 800, null);
+		TestPayments.add(paidLess, PaymentStatus.CASH, 800, null);
 		Booking olderState = booking(2);
 		olderState.setLastName("B");
 		TestPayments.pay(olderState, PaymentStatus.CASH);

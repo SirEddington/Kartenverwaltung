@@ -634,7 +634,7 @@ class BookingMoveTest {
 		a.setFirstName("Anna");
 		a.setEMail("anna@example.org");
 		a.setPrice(1500);
-		Payment payment = TestPayments.pay(a, PaymentStatus.CARD, 1400, LocalDate.of(2026, 11, 2));
+		Payment payment = TestPayments.add(a, PaymentStatus.CARD, 1400, LocalDate.of(2026, 11, 2));
 		a.setCollected(true);
 		a.setReservationDate(LocalDate.of(2026, 11, 1));
 		a.setCollectionDate(LocalDate.of(2026, 11, 3));

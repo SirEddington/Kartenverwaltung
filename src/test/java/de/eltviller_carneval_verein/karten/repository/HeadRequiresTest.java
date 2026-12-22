@@ -21,6 +21,7 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import de.eltviller_carneval_verein.karten.model.Booking;
 import de.eltviller_carneval_verein.karten.model.Event;
 import de.eltviller_carneval_verein.karten.model.Presentation;
+import de.eltviller_carneval_verein.karten.model.Requires;
 import de.eltviller_carneval_verein.karten.repository.UnitMapper.UnitPayload;
 import de.eltviller_carneval_verein.karten.store.Change;
 import de.eltviller_carneval_verein.karten.store.UnitKey;
@@ -74,7 +75,7 @@ class HeadRequiresTest {
 	private static ObjectNode headWith(String... features) {
 		ObjectNode head = headPayload();
 		for (String feature : features) {
-			head = HeadRequires.with(head, feature, true);
+			head = Requires.with(head, feature, true);
 		}
 		return head;
 	}
@@ -100,8 +101,8 @@ class HeadRequiresTest {
 	void withSetsOrRemovesTheFeatureOnACopy() {
 		ObjectNode head = headPayload();
 
-		ObjectNode required = HeadRequires.with(head, CASH_REGISTERS, true);
-		ObjectNode free = HeadRequires.with(json("{\"id\":\"e1\",\"requires\":[\"cashRegisters\"]}"), CASH_REGISTERS, false);
+		ObjectNode required = Requires.with(head, CASH_REGISTERS, true);
+		ObjectNode free = Requires.with(json("{\"id\":\"e1\",\"requires\":[\"cashRegisters\"]}"), CASH_REGISTERS, false);
 
 		assertEquals("[\"cashRegisters\"]", required.get("requires").toString());
 		assertEquals(headPayload(), head, "die Eingabe bleibt unverändert");
@@ -192,7 +193,7 @@ class HeadRequiresTest {
 	/** Ein Kopf, den das Speichern ohnehin schreibt, bekommt das abgeleitete Merkmal. */
 	@Test
 	void changedHeadGetsTheDerivedFeature() {
-		ObjectNode stored = HeadRequires.with(headPayload(), CASH_REGISTERS, true);
+		ObjectNode stored = Requires.with(headPayload(), CASH_REGISTERS, true);
 		Map<UnitKey, UnitSnapshot> baseline = states(live(HEAD, HEAD_V1, stored));
 		ObjectNode renamed = headPayload().put("name", "Kappensitzung");
 		Change head = new Change(HEAD, List.of(HEAD_V1), renamed, false);
@@ -200,7 +201,7 @@ class HeadRequiresTest {
 		List<Change> adjusted = HeadRequires.adjust("e1", List.of(head), baseline, renamed, Map.of());
 
 		assertEquals(List.of(HEAD), units(adjusted));
-		assertEquals(HeadRequires.with(HeadRequires.with(renamed, CASH_REGISTERS, true), PAYMENTS, true),
+		assertEquals(Requires.with(Requires.with(renamed, CASH_REGISTERS, true), PAYMENTS, true),
 				adjusted.get(0).payload(), "das gespeicherte Merkmal bleibt, payments kommt dazu");
 	}
 
@@ -262,7 +263,7 @@ class HeadRequiresTest {
 				"der Kopf trägt es schon und wird nicht mitgeschrieben");
 		List<Change> written = HeadRequires.adjust("e1", List.of(head), baseline, renamed, Map.of());
 		assertEquals(List.of(HEAD), units(written));
-		assertEquals(HeadRequires.with(renamed, PAYMENTS, true), written.get(0).payload());
+		assertEquals(Requires.with(renamed, PAYMENTS, true), written.get(0).payload());
 	}
 
 	/** Bekommt das Event seine erste Kasse, trägt der Kopf beide Merkmale und steht vor der Kasse. */

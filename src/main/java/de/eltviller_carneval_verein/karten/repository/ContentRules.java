@@ -86,15 +86,15 @@ public final class ContentRules implements ContentGate {
 			if (!payment.isObject()) {
 				return true;
 			}
-			JsonNode id = payment.get("id");
+			JsonNode id = payment.get(BookingPayments.ID);
 			if (id == null || !id.isTextual() || id.asText().isEmpty() || !ids.add(id.asText())) {
 				return true;
 			}
-			JsonNode amount = payment.get("amount");
+			JsonNode amount = payment.get(BookingPayments.AMOUNT);
 			if (amount != null && !amount.isNull() && !(amount.isIntegralNumber() && amount.canConvertToInt())) {
 				return true;
 			}
-			if (malformedDate(payment.get("date")) || !paidMethod(payment.get("method"))) {
+			if (malformedDate(payment.get(BookingPayments.DATE)) || !paidMethod(payment.get(BookingPayments.METHOD))) {
 				return true;
 			}
 		}
@@ -116,13 +116,10 @@ public final class ContentRules implements ContentGate {
 		}
 	}
 
-	/** Ob {@code method} der Name eines Werts von {@link PaymentStatus} außer {@link PaymentStatus#NONE} ist. */
+	/** Ob {@code method} der Name einer Zahlungsart ist ({@link PaymentStatus#isMethod()}); nur ein Text zählt. */
 	private static boolean paidMethod(JsonNode method) {
-		if (method == null || !method.isTextual()) {
-			return false;
-		}
-		String name = method.asText();
-		return Arrays.stream(PaymentStatus.values()).anyMatch(status -> status != PaymentStatus.NONE && status.name().equals(name));
+		return method != null && method.isTextual() && !unknownPaymentStatus(method)
+				&& PaymentStatus.valueOf(method.asText()).isMethod();
 	}
 
 	/**

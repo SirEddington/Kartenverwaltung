@@ -18,11 +18,11 @@ import de.eltviller_carneval_verein.karten.model.BookingMove.Plan;
 import de.eltviller_carneval_verein.karten.model.BookingMove.Refusal;
 import de.eltviller_carneval_verein.karten.model.BookingMove.Source;
 import de.eltviller_carneval_verein.karten.model.PaymentStatus;
-import de.eltviller_carneval_verein.karten.model.TestPayments;
 import de.eltviller_carneval_verein.karten.model.Presentation;
 import de.eltviller_carneval_verein.karten.model.Seat;
 import de.eltviller_carneval_verein.karten.model.SeatingPlan;
 import de.eltviller_carneval_verein.karten.model.Table;
+import de.eltviller_carneval_verein.karten.model.TestPayments;
 
 /** Texte und Auswahl der Quellen beim Verschieben von Buchungen (KARV-140). */
 class MoveTextsTest {

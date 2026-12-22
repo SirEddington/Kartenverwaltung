@@ -508,7 +508,7 @@ public final class SeatDetailPopup {
 
 	private ComboBox<PaymentStatus> methodCombo(PaymentStatus method) {
 		ComboBox<PaymentStatus> combo = new ComboBox<>();
-		combo.getItems().setAll(Stream.of(PaymentStatus.values()).filter(PaymentStatus::isPaid).toList());
+		combo.getItems().setAll(Stream.of(PaymentStatus.values()).filter(PaymentStatus::isMethod).toList());
 		combo.setConverter(new StringConverter<PaymentStatus>() {
 			@Override
 			public String toString(PaymentStatus status) {

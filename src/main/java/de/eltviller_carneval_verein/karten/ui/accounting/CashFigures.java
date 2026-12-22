@@ -2,6 +2,7 @@ package de.eltviller_carneval_verein.karten.ui.accounting;
 
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 
 import de.eltviller_carneval_verein.karten.model.Booking;
 import de.eltviller_carneval_verein.karten.model.CashRegister;
@@ -63,24 +64,12 @@ final class CashFigures {
 
 	/** Das Soll über die Buchungen dieser Vorstellungen ({@link #scope}); Buchungen ohne Platz sind echte Verkäufe. */
 	static Soll soll(List<Presentation> presentations) {
-		long cashCents = 0;
-		long cardCents = 0;
-		long transferCents = 0;
-		int cashCount = 0;
-		int cardCount = 0;
-		int transferCount = 0;
-		int totalCount = 0;
-		for (Presentation presentation : presentations) {
-			List<Booking> bookings = presentation.getBookings() != null ? presentation.getBookings() : List.of();
-			cashCents += BookingTotals.paidCents(bookings, PaymentStatus.CASH);
-			cashCount += BookingTotals.paidCount(bookings, PaymentStatus.CASH);
-			cardCents += BookingTotals.paidCents(bookings, PaymentStatus.CARD);
-			cardCount += BookingTotals.paidCount(bookings, PaymentStatus.CARD);
-			transferCents += BookingTotals.paidCents(bookings, PaymentStatus.TRANSFER);
-			transferCount += BookingTotals.paidCount(bookings, PaymentStatus.TRANSFER);
-			totalCount += BookingTotals.countedBookings(bookings);
-		}
-		return new Soll(cashCents, cashCount, cardCents, cardCount, transferCents, transferCount, totalCount);
+		List<Booking> bookings = presentations.stream().map(Presentation::getBookings).filter(Objects::nonNull)
+				.flatMap(List::stream).toList();
+		return new Soll(BookingTotals.paidCents(bookings, PaymentStatus.CASH), BookingTotals.paidCount(bookings, PaymentStatus.CASH),
+				BookingTotals.paidCents(bookings, PaymentStatus.CARD), BookingTotals.paidCount(bookings, PaymentStatus.CARD),
+				BookingTotals.paidCents(bookings, PaymentStatus.TRANSFER), BookingTotals.paidCount(bookings, PaymentStatus.TRANSFER),
+				BookingTotals.countedBookings(bookings));
 	}
 
 	/**

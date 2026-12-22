@@ -1,5 +1,6 @@
 package de.eltviller_carneval_verein.karten.ui.sales;
 
+import static de.eltviller_carneval_verein.karten.model.TestPayments.payments;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
@@ -103,11 +104,6 @@ class SeatBulkEditTest {
 	private static final LocalDate EARLIER = LocalDate.of(2026, 10, 3);
 
 	// --- Zahlungen (KARV-199) ---
-
-	/** Die Zahlungen als "Art Betrag Datum". */
-	private static List<String> payments(Booking booking) {
-		return booking.getPayments().stream().map(p -> p.getMethod() + " " + p.getAmount() + " " + p.getDate()).toList();
-	}
 
 	private static void enter(SeatBulkEdit edit, PaymentStatus method, String amount) {
 		edit.addPayment(TODAY);

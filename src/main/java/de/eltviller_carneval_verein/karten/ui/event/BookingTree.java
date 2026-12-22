@@ -87,7 +87,10 @@ final class BookingTree {
 		return text.toString();
 	}
 
-	/** Stand einer Buchung, mit Zahlungen samt deren Arten: "Bezahlt (Bar + Karte)", "Reserviert", "Frei", dazu " und abgeholt". */
+	/**
+	 * Stand einer Buchung, mit Zahlungen samt deren Arten: "Bezahlt (Bar + Karte)", "Reserviert", "Frei", dazu
+	 * " und abgeholt".
+	 */
 	static String statusText(Booking booking) {
 		String status = PaymentState.text(booking);
 		if (booking.hasPayments()) {

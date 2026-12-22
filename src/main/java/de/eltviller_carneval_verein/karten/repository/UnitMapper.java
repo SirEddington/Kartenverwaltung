@@ -1036,10 +1036,8 @@ final class UnitMapper {
 	 * geformt wie in {@link #decompose}: der Event-Kopf ohne Vorstellungen, Kassen und {@code requires}, die Vorstellung
 	 * ohne Buchungen, die Buchung mit {@code "requires": ["payments"]} (auch eine aus v1.1), Kasse und Halle normalisiert.
 	 * Felder, die das Modell beim Lesen verwirft (etwa aus einer anderen Programmversion), fehlen darin, Felder, die der
-	 * Datei fehlen, stehen darin mit dem Wert des Modells, und
-	 * unbekannte Felder und Rückfall-Enums sind erhalten
-	 * (KARV-128, KARV-133). Nur so ist ein unverändert geladenes Objekt gleich seinem Stand. Gilt für jeden Snapshot, auch
-	 * für fremde.
+	 * Datei fehlen, stehen darin mit dem Wert des Modells, und unbekannte Felder und Rückfall-Enums sind erhalten (KARV-128,
+	 * KARV-133). Nur so ist ein unverändert geladenes Objekt gleich seinem Stand. Gilt für jeden Snapshot, auch für fremde.
 	 *
 	 * @return {@code null}, wenn sich die Einheit nicht lesen lässt (siehe {@link #readUnit}); sie gilt dann als verändert
 	 */

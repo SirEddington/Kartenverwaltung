@@ -290,7 +290,7 @@ public class Booking {
 
 	/** Der Betrag, mit dem diese Zahlung an dieser Buchung rechnet: ihr eigener, ohne Betrag (aus v1.1) der geltende Preis. */
 	public int amountCents(Payment payment) {
-		return payment.getAmount() != null ? payment.getAmount() : getEffectivePrice();
+		return payment.amountOr(getEffectivePrice());
 	}
 
 	/**

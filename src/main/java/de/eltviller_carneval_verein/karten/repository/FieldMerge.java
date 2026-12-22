@@ -199,73 +199,6 @@ final class FieldMerge {
 		return true;
 	}
 
-	/** Eine Änderung an einer Buchung: ihr Inhalt davor und danach. */
-	record Edit(ObjectNode before, ObjectNode after) {
-	}
-
-	/**
-	 * Die Kennungen der Zahlungen, die eine Seite nach dem gemeinsamen Stand entfernt hat, obwohl sie der Basis fehlen
-	 * (KARV-199, Regel und Begründung bei {@link BookingPolicy}): Der gemeinsame Stand trägt die Zahlung, ein Ende trägt sie
-	 * nicht, jeder Stand der anderen Seite trägt sie unverändert, und eine der Änderungen hat sie entfernt. Die Kennung
-	 * {@link BookingPayments#V1_ID} zählt nie dazu, denn zwei Rechner können unter ihr verschiedene Zahlungen eingetragen
-	 * haben. Eine Basis, die eine andere Buchung ist, zählt wie in {@link #mergeEntries} als leer.
-	 *
-	 * @param own     die Stände der eigenen Seite, zuerst der gemeinsame, zuletzt "Meine"; alle dieselbe Buchung
-	 * @param foreign die der anderen, zuerst derselbe gemeinsame, zuletzt "Deren"
-	 * @param edits   was Nutzer an der Buchung geändert haben
-	 * @return leer auch, wenn sich eine Liste der Basis oder einer Seite nicht je Kennung lesen lässt
-	 */
-	static Set<String> removedPayments(ObjectNode base, List<ObjectNode> own, List<ObjectNode> foreign, List<Edit> edits) {
-		Map<String, ObjectNode> before = base != null && sameBooking(base, own.get(0)) ? paymentsOf(base) : Map.of();
-		List<Map<String, ObjectNode>> mine = own.stream().map(FieldMerge::paymentsOf).toList();
-		List<Map<String, ObjectNode>> theirs = foreign.stream().map(FieldMerge::paymentsOf).toList();
-		if (before == null || mine.stream().anyMatch(Objects::isNull) || theirs.stream().anyMatch(Objects::isNull)) {
-			return Set.of();
-		}
-		Set<String> removed = new HashSet<>();
-		for (Map.Entry<String, ObjectNode> payment : mine.get(0).entrySet()) {
-			String id = payment.getKey();
-			boolean byMine = !mine.getLast().containsKey(id) && allCarry(theirs, payment);
-			boolean byTheirs = !theirs.getLast().containsKey(id) && allCarry(mine, payment);
-			if ((byMine || byTheirs) && !BookingPayments.V1_ID.equals(id) && !before.containsKey(id)
-					&& edits.stream().anyMatch(edit -> removes(edit, id))) {
-				removed.add(id);
-			}
-		}
-		return removed;
-	}
-
-	private static boolean allCarry(List<Map<String, ObjectNode>> states, Map.Entry<String, ObjectNode> payment) {
-		return states.stream().allMatch(state -> sameEntry(state.get(payment.getKey()), payment.getValue()));
-	}
-
-	private static boolean removes(Edit edit, String id) {
-		Map<String, ObjectNode> before = paymentsOf(edit.before());
-		Map<String, ObjectNode> after = paymentsOf(edit.after());
-		return before != null && after != null && before.containsKey(id) && !after.containsKey(id);
-	}
-
-	/** Die Zahlungen je Kennung ({@link #entriesOf}). */
-	private static Map<String, ObjectNode> paymentsOf(ObjectNode booking) {
-		return entriesOf(booking, BookingPayments.PAYMENTS, BookingPayments.ID);
-	}
-
-	/** Eine Kopie der Buchung ohne diese Zahlungen; sie selbst, wenn sie keine davon trägt. */
-	static ObjectNode withoutPayments(ObjectNode booking, Set<String> ids) {
-		Map<String, ObjectNode> payments = ids.isEmpty() ? Map.of() : paymentsOf(booking);
-		if (payments.keySet().stream().noneMatch(ids::contains)) {
-			return booking;
-		}
-		payments.keySet().removeAll(ids);
-		ObjectNode result = booking.deepCopy();
-		result.remove(BookingPayments.PAYMENTS);
-		if (!payments.isEmpty()) {
-			ArrayNode list = result.putArray(BookingPayments.PAYMENTS);
-			payments.values().forEach(entry -> list.add(entry.deepCopy()));
-		}
-		return result;
-	}
-
 	/** Ob beide Stände verschiedene Buchungen sind; ohne lesbare ID auf einer Seite lässt sich das nicht sagen. */
 	private static boolean otherBooking(ObjectNode a, ObjectNode b) {
 		String id = ConflictInput.bookingIdOf(a);
@@ -274,7 +207,7 @@ final class FieldMerge {
 	}
 
 	/** Ob beide Stände dieselbe Buchung sind (gleiche Buchungs-ID); ohne lesbare ID nicht. */
-	private static boolean sameBooking(ObjectNode a, ObjectNode b) {
+	static boolean sameBooking(ObjectNode a, ObjectNode b) {
 		String id = ConflictInput.bookingIdOf(a);
 		return id != null && id.equals(ConflictInput.bookingIdOf(b));
 	}
@@ -284,7 +217,7 @@ final class FieldMerge {
 	 * eindeutig je Kennung lesen lässt (keine Liste, ein Eintrag ohne Kennung oder eine Kennung doppelt): Dann bliebe beim
 	 * Vergleich je Eintrag still etwas weg.
 	 */
-	private static Map<String, ObjectNode> entriesOf(ObjectNode node, String field, String key) {
+	static Map<String, ObjectNode> entriesOf(ObjectNode node, String field, String key) {
 		Map<String, ObjectNode> entries = new LinkedHashMap<>();
 		JsonNode list = valueOf(node, field);
 		if (list == null) {
@@ -303,7 +236,7 @@ final class FieldMerge {
 	}
 
 	/** Ob zwei Einträge gleich sind; {@code null} steht für "gibt es nicht", im Eintrag zählen fehlend und {@code null} gleich. */
-	private static boolean sameEntry(ObjectNode a, ObjectNode b) {
+	static boolean sameEntry(ObjectNode a, ObjectNode b) {
 		return a == null || b == null ? a == b : same(a, b, fieldNames(a, b));
 	}
 
@@ -384,23 +317,23 @@ final class FieldMerge {
 	 */
 	private static Predicate<Version> carriesTheirs(Map<String, List<String>> groups, FieldConflict conflict,
 			ObjectNode theirs) {
-		String[] entry = FieldGroups.splitEntryGroup(conflict.group()).filter(parts -> groups.containsKey(parts[0]))
+		String paymentId = FieldGroups.paymentIdOf(conflict.group()).filter(id -> groups.containsKey(FieldGroups.PAYMENT))
 				.orElse(null);
-		if (entry == null) {
+		if (paymentId == null) {
 			List<String> fields = fieldsOf(groups, conflict);
 			boolean payments = entryKey(groups, conflict.group()) != null;
 			return version -> !version.deleted() && (!payments || sameBooking(version.payload(), theirs))
 					&& same(version.payload(), conflict.theirs(), fields);
 		}
-		String field = groups.get(entry[0]).get(0);
+		String field = groups.get(FieldGroups.PAYMENT).get(0);
 		String key = FieldGroups.listKey(field).orElseThrow();
-		ObjectNode expected = entriesOf(conflict.theirs(), field, key).get(entry[1]);
+		ObjectNode expected = entriesOf(conflict.theirs(), field, key).get(paymentId);
 		return version -> {
 			if (version.deleted() || !sameBooking(version.payload(), theirs)) {
 				return false;
 			}
 			Map<String, ObjectNode> entries = entriesOf(BookingPayments.normalized(version.payload()), field, key);
-			return entries != null && sameEntry(entries.get(entry[1]), expected);
+			return entries != null && sameEntry(entries.get(paymentId), expected);
 		};
 	}
 

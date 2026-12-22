@@ -12,11 +12,11 @@ import de.eltviller_carneval_verein.karten.model.Booking;
 import de.eltviller_carneval_verein.karten.model.Event;
 import de.eltviller_carneval_verein.karten.model.Hall;
 import de.eltviller_carneval_verein.karten.model.PaymentStatus;
-import de.eltviller_carneval_verein.karten.model.TestPayments;
 import de.eltviller_carneval_verein.karten.model.Presentation;
 import de.eltviller_carneval_verein.karten.model.Seat;
 import de.eltviller_carneval_verein.karten.model.SeatingPlan;
 import de.eltviller_carneval_verein.karten.model.Table;
+import de.eltviller_carneval_verein.karten.model.TestPayments;
 
 class PresentationAndTableValidatorTest {
 
@@ -374,7 +374,7 @@ class PresentationAndTableValidatorTest {
 		booking.setRowLabel("A");
 		booking.setTableNumber(3);
 		booking.setSeatNumber(2);
-		TestPayments.pay(booking, PaymentStatus.CASH, null, java.time.LocalDate.of(2026, 10, 1));
+		TestPayments.add(booking, PaymentStatus.CASH, null, java.time.LocalDate.of(2026, 10, 1));
 
 		ValidationIssue issue = only(PresentationValidator.validate(presentation));
 

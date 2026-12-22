@@ -2,6 +2,7 @@ package de.eltviller_carneval_verein.karten.validation;
 
 import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
+import java.util.function.Supplier;
 import java.util.regex.Pattern;
 
 import de.eltviller_carneval_verein.karten.model.Booking;
@@ -72,11 +73,11 @@ public final class BookingValidator {
 		}
 		checkDate(booking.getCollectionDate(), booking.isCollected(), SeatIssue.COLLECTION_DATE_WITHOUT_ACTION, SeatIssue.COLLECTION_DATE_MISSING);
 
-		checkFuture(RESERVATION_DATE, booking.getReservationDate());
+		checkFuture(() -> RESERVATION_DATE, booking.getReservationDate());
 		for (Payment payment : booking.getPayments()) {
-			checkFuture("Datum der Zahlung " + PaymentTexts.shortText(payment), payment.getDate());
+			checkFuture(() -> "Datum der Zahlung " + PaymentTexts.shortText(payment), payment.getDate());
 		}
-		checkFuture(COLLECTION_DATE, booking.getCollectionDate());
+		checkFuture(() -> COLLECTION_DATE, booking.getCollectionDate());
 
 		LocalDate firstPayment = booking.getFirstPaymentDate();
 		checkOrder(PAYMENT_DATE, firstPayment, RESERVATION_DATE, booking.getReservationDate());
@@ -92,9 +93,10 @@ public final class BookingValidator {
 		}
 	}
 
-	private void checkFuture(String name, LocalDate date) {
+	/** Meldet ein Datum in der Zukunft; {@code name} wird nur dann gebraucht. */
+	private void checkFuture(Supplier<String> name, LocalDate date) {
 		if (date != null && date.isAfter(today)) {
-			result.add(SeatIssue.DATE_IN_FUTURE.toIssue(EntityLabels.booking(booking), name, DATE_FORMAT.format(date)));
+			result.add(SeatIssue.DATE_IN_FUTURE.toIssue(EntityLabels.booking(booking), name.get(), DATE_FORMAT.format(date)));
 		}
 	}
 

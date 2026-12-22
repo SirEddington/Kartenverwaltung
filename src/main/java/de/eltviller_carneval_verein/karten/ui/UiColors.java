@@ -14,7 +14,7 @@ public enum UiColors {
 
 	// --- Status-Farben ---
 	STATUS_SUCCESS("#2ECC71"), // Emerald (Bezahlt / Frei)
-	STATUS_WARNING(ECV_GELB), // "#F39C12" Golden Orange (Offen / Reserviert)
+	STATUS_WARNING(ECV_GELB), // Vereins-Gelb (Offen / Reserviert)
 	STATUS_DANGER(ECV_ROT), // Strawberry Red / ECV-Rot (Storniert / Gesperrt)
 
 	// --- Sitzplatz-Farben ---

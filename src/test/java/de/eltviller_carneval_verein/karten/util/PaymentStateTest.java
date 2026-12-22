@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 
 import java.time.LocalDate;
 import java.util.List;
+import java.util.Set;
 
 import org.junit.jupiter.api.Test;
 
@@ -83,10 +84,36 @@ class PaymentStateTest {
 
 	@Test
 	void amountlessUsesGivenPrice() {
-		List<Payment> amountless = List.of(new Payment(Payment.V1_ID, PaymentStatus.CASH, null, DAY));
-		assertEquals("Bezahlt", PaymentState.text(true, 1800, amountless, null), "ohne Angabe zählt der Preis");
-		assertEquals("Noch 3,00 € offen", PaymentState.text(true, 1800, amountless, 1500));
-		assertEquals("2,00 € zu erstatten", PaymentState.text(true, 1300, amountless, 1500));
+		Payment amountless = new Payment(Payment.V1_ID, PaymentStatus.CASH, null, DAY);
+		Booking booking = booking("Müller", 1800);
+		booking.setPayments(List.of(amountless));
+		assertEquals("Bezahlt", PaymentState.text(booking), "ohne Angabe zählt der Preis");
+		assertEquals("Noch 3,00 € offen", PaymentState.text(true, 1800, true, amountless.amountOr(1500)));
+		assertEquals("2,00 € zu erstatten", PaymentState.text(true, 1300, true, amountless.amountOr(1500)));
+	}
+
+	/** Der Text sagt dasselbe wie {@link Booking#isPaid()} und {@link Booking#getOpenCents()}. */
+	@Test
+	void textAgreesWithTheBooking() {
+		List<List<Integer>> paidAmounts = List.of(List.of(), List.of(0), List.of(1500), List.of(1500, 300), List.of(1800, 200),
+				List.of(1800, -1800));
+		for (String lastName : new String[] { "Müller", null }) {
+			for (int price : new int[] { 0, 1800 }) {
+				for (List<Integer> amounts : paidAmounts) {
+					Booking booking = booking(lastName, price);
+					amounts.forEach(amount -> Payments.add(booking, PaymentStatus.CASH, amount, DAY));
+					String text = PaymentState.text(booking);
+					String row = lastName + ", Preis " + price + ", gezahlt " + amounts + ": " + text;
+
+					assertEquals(booking.isPaid(), Set.of("Bezahlt", "Freikarte").contains(text), row);
+					if (booking.hasPayments()) {
+						int open = booking.getOpenCents();
+						assertEquals(open > 0, text.equals("Noch " + MoneyFormat.formatCents(open) + " offen"), row);
+						assertEquals(open < 0, text.equals(MoneyFormat.formatCents(-open) + " zu erstatten"), row);
+					}
+				}
+			}
+		}
 	}
 
 	@Test

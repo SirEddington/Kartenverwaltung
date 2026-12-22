@@ -11,6 +11,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.concurrent.ConcurrentHashMap;
@@ -660,9 +661,9 @@ public class StoreEventRepository implements EventRepository {
 		case CASH_REGISTER -> FieldGroups.cashRegister();
 		case HALL -> throw new IllegalArgumentException("Eine Halle hat keine Feldgruppen im Event.");
 		};
-		if (unit.type() == UnitType.BOOKING && BookingPayments.isSinglePayment(group)) {
-			String paymentId = FieldGroups.splitEntryGroup(group).orElseThrow()[1];
-			applyFields(unit, BookingPayments.withPayment(UnitMapper.normalize(requireEventModel(unit)), paymentId, values));
+		Optional<String> paymentId = unit.type() == UnitType.BOOKING ? FieldGroups.paymentIdOf(group) : Optional.empty();
+		if (paymentId.isPresent()) {
+			applyFields(unit, BookingPayments.withPayment(UnitMapper.normalize(requireEventModel(unit)), paymentId.get(), values));
 			return;
 		}
 		ObjectNode fields = values.deepCopy();

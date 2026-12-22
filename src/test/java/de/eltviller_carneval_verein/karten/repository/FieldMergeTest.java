@@ -329,11 +329,19 @@ class FieldMergeTest {
 
 	@Test
 	void paymentRemovedOnBothSides() {
-		assertMerged(paid(pay("m", 3)), paid(pay("v1", 1)), paid(pay("m", 3)), paid());
-		// die letzte Zahlung: Das Feld fehlt danach, auch wenn eine Seite eine leere Liste trägt
-		assertMerged(paid(), paid(pay("v1", 1), pay("w", 2)), paid(pay("v1", 1)), paid(pay("w", 2)));
-		assertEquals(json(paid()),
-				merge(paid(pay("v1", 1), pay("w", 2)), paid(pay("v1", 1)), paid(pay("w", 2))).merged());
+		String base = paid(pay("v1", 1));
+		String removedAndAdded = paid(pay("m", 3));
+		String removed = paid();
+		assertMerged(paid(pay("m", 3)), base, removedAndAdded, removed);
+	}
+
+	/** Jede Seite entfernt eine andere Zahlung: Es bleibt keine, und das Feld fehlt. */
+	@Test
+	void eachSideRemovesAnotherPayment() {
+		String base = paid(pay("v1", 1), pay("w", 2));
+		String withoutW = paid(pay("v1", 1));
+		String withoutV1 = paid(pay("w", 2));
+		assertMerged(paid(), base, withoutW, withoutV1);
 	}
 
 	@Test

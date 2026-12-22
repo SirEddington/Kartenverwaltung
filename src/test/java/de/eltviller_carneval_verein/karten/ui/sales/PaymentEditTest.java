@@ -1,5 +1,6 @@
 package de.eltviller_carneval_verein.karten.ui.sales;
 
+import static de.eltviller_carneval_verein.karten.model.TestPayments.payments;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
@@ -67,11 +68,6 @@ class PaymentEditTest {
 
 	private static String errorCode(PaymentEdit edit, int index) {
 		return edit.rowError(index, "Betrag").map(ValidationIssue::code).orElse(null);
-	}
-
-	/** Die Zahlungen als "Art Betrag Datum". */
-	private static List<String> payments(Booking booking) {
-		return booking.getPayments().stream().map(p -> p.getMethod() + " " + p.getAmount() + " " + p.getDate()).toList();
 	}
 
 	// ---- Zeilen ----
@@ -185,7 +181,7 @@ class PaymentEditTest {
 		Booking booking = withPayment(1500, amountless());
 		PaymentEdit edit = single(booking);
 		edit.setAmountText(0, "12");
-		assertTrue(edit.rows().get(0).amountEdited());
+		assertTrue(edit.hasChanges());
 		edit.applyTo(booking);
 		assertEquals(List.of("CASH 1200 2026-12-14"), payments(booking));
 	}

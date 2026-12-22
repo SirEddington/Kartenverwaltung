@@ -43,7 +43,7 @@ public final class EventHeadPolicy implements ConflictPolicy {
 		}
 		ObjectNode payload = resolution.payload();
 		for (String feature : required) {
-			payload = HeadRequires.with(payload, feature, true);
+			payload = Requires.with(payload, feature, true);
 		}
 		return new Resolution(payload, false, resolution.extra(), resolution.note());
 	}

@@ -481,7 +481,7 @@ class StoreEventRepositoryCashTest {
 		// der Kopf, wie A ihn mit der ersten Kasse schreibt; die Kasse selbst ist an B noch nicht angekommen
 		UnitKey head = head(eventA);
 		Version stored = current(a, head);
-		ObjectNode flagged = HeadRequires.with(stored.payload(), Requires.CASH_REGISTERS, true);
+		ObjectNode flagged = Requires.with(stored.payload(), Requires.CASH_REGISTERS, true);
 		a.append("kopf-zuerst", List.of(new Change(head, List.of(stored.id()), flagged, false)));
 		TestSyncServices.tick(a);
 		clock.advance(Duration.ofSeconds(30));

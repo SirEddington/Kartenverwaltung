@@ -41,9 +41,9 @@ import de.eltviller_carneval_verein.karten.model.Event;
 import de.eltviller_carneval_verein.karten.model.Hall;
 import de.eltviller_carneval_verein.karten.model.Payment;
 import de.eltviller_carneval_verein.karten.model.PaymentStatus;
-import de.eltviller_carneval_verein.karten.model.TestPayments;
 import de.eltviller_carneval_verein.karten.model.Presentation;
 import de.eltviller_carneval_verein.karten.model.Requires;
+import de.eltviller_carneval_verein.karten.model.TestPayments;
 import de.eltviller_carneval_verein.karten.repository.UnitMapper.Assembly;
 import de.eltviller_carneval_verein.karten.repository.UnitMapper.UnitPayload;
 import de.eltviller_carneval_verein.karten.store.Change;
@@ -120,7 +120,7 @@ class UnitMapperTest {
 		paid.setEMail("anna@example.de");
 		paid.setComment("Rollator");
 		paid.setPrice(1800);
-		TestPayments.pay(paid, Payment.V1_ID, PaymentStatus.CARD, null, LocalDate.of(2026, 10, 2));
+		TestPayments.add(paid, Payment.V1_ID, PaymentStatus.CARD, null, LocalDate.of(2026, 10, 2));
 		paid.setCollected(true);
 		paid.setReservationDate(LocalDate.of(2026, 10, 1));
 		paid.setCollectionDate(LocalDate.of(2027, 2, 5));
@@ -1221,7 +1221,7 @@ class UnitMapperTest {
 		int counter = 1;
 		for (UnitPayload part : parts) {
 			ObjectNode payload = part.unit().type() == UnitType.EVENT
-					? HeadRequires.with(part.payload(), Requires.PAYMENTS, true)
+					? Requires.with(part.payload(), Requires.PAYMENTS, true)
 					: part.payload();
 			baseline.put(part.unit(), Snapshots.snapshot(part.unit(), versionOf(counter++), Status.OK, false, payload));
 		}
@@ -2304,7 +2304,7 @@ class UnitMapperTest {
 
 		assertEquals(1, booking.getPayments().size());
 		Payment payment = booking.getPayments().get(0);
-		assertEquals(BookingPayments.V1_ID, payment.getId());
+		assertEquals(Payment.V1_ID, payment.getId());
 		assertEquals(PaymentStatus.CASH, payment.getMethod());
 		assertNull(payment.getAmount());
 		assertNull(payment.getDate());
@@ -2384,7 +2384,7 @@ class UnitMapperTest {
 		Event loaded = UnitMapper.assembleEvents(new ArrayList<>(baseline.values())).items().get(0);
 		Booking meier = loaded.getPresentations().get(0).getBookings().stream()
 				.filter(b -> "Meier".equals(b.getLastName())).findFirst().orElseThrow();
-		assertEquals(List.of(new Payment(BookingPayments.V1_ID, PaymentStatus.CASH, 1500, LocalDate.of(2026, 12, 1))),
+		assertEquals(List.of(new Payment(Payment.V1_ID, PaymentStatus.CASH, 1500, LocalDate.of(2026, 12, 1))),
 				meier.getPayments());
 
 		assertEquals(List.of(), changes(baseline, shown(baseline), decompose(loaded)));

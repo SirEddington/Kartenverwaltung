@@ -43,12 +43,11 @@ public final class PaymentEdit {
 	/**
 	 * Eine Zeile der Tabelle.
 	 *
-	 * @param id           Kennung der vorhandenen Zahlung; {@code null}: neu
-	 * @param amount       der gezeigte Betrag in Cent; {@code null}: leer oder nicht lesbar
-	 * @param amountEdited ob der Betrag vom Ausgang abweicht (bei einer neuen Zeile: ob einer dasteht)
-	 * @param unreadable   der getippte Text, wenn er keine Zahl ist, sonst {@code null}
+	 * @param id         Kennung der vorhandenen Zahlung; {@code null}: neu
+	 * @param amount     der gezeigte Betrag in Cent; {@code null}: leer oder nicht lesbar
+	 * @param unreadable der getippte Text, wenn er keine Zahl ist, sonst {@code null}
 	 */
-	public record Row(String id, PaymentStatus method, Integer amount, LocalDate date, boolean amountEdited, String unreadable) {
+	public record Row(String id, PaymentStatus method, Integer amount, LocalDate date, String unreadable) {
 
 		private boolean isNew() {
 			return id == null;
@@ -86,8 +85,8 @@ public final class PaymentEdit {
 	}
 
 	private List<Row> rowsBefore() {
-		return before.values().stream()
-				.map(payment -> new Row(payment.getId(), payment.getMethod(), amountBefore(payment.getId()), payment.getDate(), false, null)).toList();
+		return before.values().stream().map(payment -> new Row(payment.getId(), payment.getMethod(), amountBefore(payment.getId()),
+				payment.getDate(), null)).toList();
 	}
 
 	/** Der Betrag, den die Zeile beim Öffnen zeigte; {@code null} bei einer neuen. */
@@ -96,7 +95,12 @@ public final class PaymentEdit {
 		if (payment == null) {
 			return null;
 		}
-		return payment.getAmount() != null ? payment.getAmount() : Integer.valueOf(priceBefore);
+		return payment.amountOr(priceBefore);
+	}
+
+	/** Ob der Betrag vom Ausgang abweicht (bei einer neuen Zeile: ob einer dasteht, auch ein unlesbarer). */
+	private boolean amountEdited(Row row) {
+		return row.unreadable() != null || !Objects.equals(row.amount(), amountBefore(row.id()));
 	}
 
 	// ---- Zeilen ----
@@ -107,19 +111,18 @@ public final class PaymentEdit {
 
 	/** Hängt eine neue Zeile an: bar, {@code today}, mit dem Vorschlag als Betrag (bei 0 oder weniger leer). */
 	public void add(LocalDate today, int suggestion) {
-		Integer amount = suggestion > 0 ? suggestion : null;
-		rows.add(new Row(null, PaymentStatus.CASH, amount, today, amount != null, null));
+		rows.add(new Row(null, PaymentStatus.CASH, suggestion > 0 ? suggestion : null, today, null));
 	}
 
 	public void setMethod(int index, PaymentStatus method) {
 		Row row = rows.get(index);
-		rows.set(index, new Row(row.id(), method, row.amount(), row.date(), row.amountEdited(), row.unreadable()));
+		rows.set(index, new Row(row.id(), method, row.amount(), row.date(), row.unreadable()));
 	}
 
 	/** Setzt das Datum; {@code null}: keines. */
 	public void setDate(int index, LocalDate date) {
 		Row row = rows.get(index);
-		rows.set(index, new Row(row.id(), row.method(), row.amount(), date, row.amountEdited(), row.unreadable()));
+		rows.set(index, new Row(row.id(), row.method(), row.amount(), date, row.unreadable()));
 	}
 
 	/**
@@ -131,8 +134,7 @@ public final class PaymentEdit {
 		OptionalDouble euros = NumberInput.parseDecimal(text);
 		Integer amount = euros.isPresent() ? MoneyFormat.toCents(euros.getAsDouble()) : null;
 		String unreadable = euros.isPresent() || text == null || text.isBlank() ? null : text.trim();
-		boolean edited = unreadable != null || !Objects.equals(amount, amountBefore(row.id()));
-		rows.set(index, new Row(row.id(), row.method(), amount, row.date(), edited, unreadable));
+		rows.set(index, new Row(row.id(), row.method(), amount, row.date(), unreadable));
 	}
 
 	public void remove(int index) {
@@ -155,7 +157,7 @@ public final class PaymentEdit {
 		if (row.unreadable() != null) {
 			return Optional.of(InputIssue.NOT_A_NUMBER.toIssue(label, row.unreadable()));
 		}
-		if (!row.isNew() && !row.amountEdited()) {
+		if (!row.isNew() && !amountEdited(row)) {
 			return Optional.empty();
 		}
 		if (row.amount() == null || row.amount() == 0) {
@@ -168,13 +170,7 @@ public final class PaymentEdit {
 
 	/** Der Stand mit den Zeilen der Tabelle ({@link PaymentState}); eine Zeile ohne lesbaren Betrag zählt nicht. */
 	public String state(boolean reserved, int priceCents) {
-		List<Payment> payments = rows.stream().filter(row -> row.amount() != null)
-				.map(row -> new Payment(row.id(), row.method(), isAmountless(row) ? null : row.amount(), row.date())).toList();
-		return PaymentState.text(reserved, priceCents, payments, priceBefore);
-	}
-
-	private boolean isAmountless(Row row) {
-		return !row.isNew() && !row.amountEdited() && before.get(row.id()).getAmount() == null;
+		return PaymentState.text(reserved, priceCents, rows.stream().anyMatch(row -> row.amount() != null), enteredCents());
 	}
 
 	/** Der offene Rest als Vorschlag für eine neue Zeile; 0 oder negativ, wenn nichts offen ist. */
@@ -192,8 +188,7 @@ public final class PaymentEdit {
 
 	/** Gezahlt wie {@link Booking#getPaidCents()}, eine Zahlung ohne Betrag aber mit dem gezeigten Preis. */
 	private int paidShown(Booking booking) {
-		return booking.getPayments().stream()
-				.mapToInt(payment -> payment.getAmount() != null ? payment.getAmount() : priceShown.applyAsInt(booking)).sum();
+		return booking.getPayments().stream().mapToInt(payment -> payment.amountOr(priceShown.applyAsInt(booking))).sum();
 	}
 
 	/** Die offenen Reste über 0 abzüglich der neuen Zeilen, mindestens 0. */
@@ -276,9 +271,9 @@ public final class PaymentEdit {
 		rows.stream().filter(Row::isNew).forEach(row -> Payments.add(booking, row.method(), row.amount(), row.date()));
 	}
 
-	private static void change(Booking booking, Row row) {
+	private void change(Booking booking, Row row) {
 		booking.getPayments().stream().filter(payment -> payment.getId().equals(row.id())).findFirst().ifPresent(
-				now -> Payments.change(booking, row.id(), row.method(), row.amountEdited() ? row.amount() : now.getAmount(), row.date()));
+				now -> Payments.change(booking, row.id(), row.method(), amountEdited(row) ? row.amount() : now.getAmount(), row.date()));
 	}
 
 	/**

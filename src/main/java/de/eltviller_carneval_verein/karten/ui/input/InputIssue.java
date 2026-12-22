@@ -4,8 +4,8 @@ import de.eltviller_carneval_verein.karten.validation.Issue;
 import de.eltviller_carneval_verein.karten.validation.Severity;
 
 /**
- * Fehler bei der Eingabe in Tabellenzellen und Spinnern (Kürzel INP): Der getippte Text ist keine Zahl, kein Datum
- * oder keine Uhrzeit, oder der Betrag einer Zahlung ist 0 bzw. negativ, wo es keine Erstattung gibt. Anders als die
+ * Fehler bei der Eingabe in Tabellenzellen und Spinnern (Kürzel INP): Der getippte Text ist keine Zahl, kein Datum oder
+ * keine Uhrzeit, oder der Betrag einer Zahlung ist 0 bzw. negativ, wo es keine Erstattung gibt. Anders als die
  * Plausibilitätsfehler der Entitäten erreichen diese Werte das Modell nie: Die Eingabe wird nicht übernommen, der alte
  * Wert bleibt. Wertebereiche (zu klein, zu groß) prüft der Validator, nicht die Eingabe; {@code INP-004} wurde dafür
  * vorgesehen und nie ausgegeben, er bleibt unvergeben. Codes sind stabil und werden nie wiederverwendet.

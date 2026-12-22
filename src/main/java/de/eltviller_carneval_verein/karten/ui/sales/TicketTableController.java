@@ -232,8 +232,7 @@ public class TicketTableController implements ContentController, SalesStateAware
 		colFirstName.setCellValueFactory(TicketCells.value(dto -> new SimpleStringProperty(dto.getBooking().getFirstName())));
 		colPrice.setCellValueFactory(TicketCells.value(dto -> new SimpleDoubleProperty(dto.getBooking().getEffectivePrice() / 100.0).asObject()));
 		// gezahlter Betrag nur bei Buchungen mit Zahlungen, sonst leer
-		colPaidAmount.setCellValueFactory(TicketCells.value(dto -> new SimpleObjectProperty<>(dto.getBooking().hasPayments()
-				? MoneyFormat.toEuros(dto.getBooking().getPaidCents()) : null)));
+		colPaidAmount.setCellValueFactory(TicketCells.value(dto -> new SimpleObjectProperty<>(PaymentCell.paidEuros(dto.getBooking()))));
 		// als Text: So folgen Anzeige und Sortierung auch mehreren Arten ("Bar + Karte")
 		colPaymentStatus.setCellValueFactory(TicketCells.value(dto -> new SimpleStringProperty(PaymentState.methodsText(dto.getBooking()))));
 		colPaymentState.setCellValueFactory(TicketCells.value(dto -> new SimpleStringProperty(PaymentState.text(dto.getBooking()))));
@@ -820,7 +819,7 @@ public class TicketTableController implements ContentController, SalesStateAware
 
 		// Gezahlter Betrag: nur bei genau einer Zahlung bearbeitbar; 0 und leer lehnt schon die Zelle ab (INP-005)
 		colPaidAmount.setCellFactory(ParsingTextFieldTreeTableCell.forTableColumn(PRICE_CONVERTER, InputIssue.NOT_A_NUMBER, "Bezahlt", ROW_LABEL,
-				ONE_PAYMENT, BOOKING_ROW, PaymentCell::amountIssue));
+				ONE_PAYMENT, null, PaymentCell::amountIssue));
 		colPaidAmount.setOnEditCommit(editEvent -> commit(editEvent.getRowValue(), Booking::getPayments,
 				booking -> PaymentCell.changeAmount(booking, editEvent.getNewValue()), false));
 

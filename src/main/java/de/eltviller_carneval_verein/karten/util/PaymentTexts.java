@@ -24,29 +24,20 @@ public final class PaymentTexts {
 	}
 
 	/**
-	 * Art, Betrag und Datum: {@code Bar 15,00 € am 14.12.2026}, ohne Betrag {@code Bar, Preis der Buchung, am 14.12.2026};
-	 * ohne Datum wie {@link #shortText(Payment)}.
+	 * Art, Betrag und Datum aus dem gespeicherten Eintrag: {@code Bar 15,00 € am 14.12.2026}, ohne Betrag
+	 * {@code Bar, Preis der Buchung, am 14.12.2026}; ohne Datum wie {@link #shortText(Payment)}. Was sich nicht lesen lässt,
+	 * bleibt, wie es ist.
 	 */
-	public static String longText(Payment payment) {
-		return withDate(shortText(payment), payment.getAmount() != null,
-				payment.getDate() == null ? null : DATE.format(payment.getDate()));
-	}
-
-	/** Wie {@link #longText(Payment)}, aus dem gespeicherten Eintrag; was sich nicht lesen lässt, bleibt, wie es ist. */
 	public static String longText(JsonNode payment) {
 		boolean hasAmount = payment.hasNonNull("amount");
 		JsonNode amount = payment.path("amount");
 		String amountText = !hasAmount ? null : amount.isNumber() ? MoneyFormat.formatCents(amount.asLong()) : amount.asText();
-		return withDate(shortText(methodText(payment.path("method").asText()), amountText), hasAmount,
-				payment.hasNonNull("date") ? dateText(payment.get("date").asText()) : null);
+		String text = shortText(methodText(payment.path("method").asText()), amountText);
+		return payment.hasNonNull("date") ? text + (hasAmount ? " am " : ", am ") + dateText(payment.get("date").asText()) : text;
 	}
 
 	private static String shortText(String method, String amount) {
 		return amount == null ? method + ", Preis der Buchung" : method + " " + amount;
-	}
-
-	private static String withDate(String text, boolean hasAmount, String date) {
-		return date == null ? text : text + (hasAmount ? " am " : ", am ") + date;
 	}
 
 	private static String methodText(String name) {
@@ -57,7 +48,8 @@ public final class PaymentTexts {
 		}
 	}
 
-	private static String dateText(String text) {
+	/** Ein gespeichertes Datum als {@code 31.10.2026}; was sich nicht als Datum lesen lässt, bleibt, wie es ist. */
+	public static String dateText(String text) {
 		try {
 			return DATE.format(LocalDate.parse(text));
 		} catch (DateTimeParseException e) {

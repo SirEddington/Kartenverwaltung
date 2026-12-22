@@ -1,13 +1,10 @@
 package de.eltviller_carneval_verein.karten.ui;
 
 import java.time.Instant;
-import java.time.LocalDate;
-import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.BiPredicate;
@@ -26,7 +23,7 @@ import de.eltviller_carneval_verein.karten.store.ConflictNote.FieldConflict;
 import de.eltviller_carneval_verein.karten.store.OpenConflict;
 import de.eltviller_carneval_verein.karten.store.UnitKey;
 import de.eltviller_carneval_verein.karten.store.UnitType;
-import de.eltviller_carneval_verein.karten.ui.input.DateTimeInput;
+import de.eltviller_carneval_verein.karten.util.MoneyFormat;
 import de.eltviller_carneval_verein.karten.util.PaymentTexts;
 import de.eltviller_carneval_verein.karten.validation.EntityLabels;
 
@@ -320,8 +317,9 @@ public final class ConflictList {
 		if (!BookingPayments.isSinglePayment(group)) {
 			return GROUP_LABELS.getOrDefault(group, group);
 		}
-		JsonNode mine = conflict.mine().path("payments");
-		return severalPayments ? PAYMENT_LABEL + " " + paymentLines(mine.isEmpty() ? conflict.theirs().path("payments") : mine)
+		JsonNode mine = conflict.mine().path(BookingPayments.PAYMENTS);
+		return severalPayments
+				? PAYMENT_LABEL + " " + paymentLines(mine.isEmpty() ? conflict.theirs().path(BookingPayments.PAYMENTS) : mine)
 				: PAYMENT_LABEL;
 	}
 
@@ -348,12 +346,12 @@ public final class ConflictList {
 			String text = switch (field.getKey()) {
 			case "hallId" -> EntityLabels.hallDisplayName(findHall.apply(value.asText()));
 			case "seatingPlanId" -> planName(values.path("hallId").asText(null), value.asText());
-			case "payments" -> paymentLines(value);
+			case BookingPayments.PAYMENTS -> paymentLines(value);
 			// gespeichert in Cent (Booking.price, Presentation.actualCashAmount); wie in den Tabellen, mit Währung
 			case "price", "actualCashAmount" ->
-				value.isNumber() ? String.format(Locale.GERMANY, "%.2f €", value.asLong() / 100.0) : value.asText();
+				value.isNumber() ? MoneyFormat.formatAmount(value.asLong()) + " €" : value.asText();
 			// gespeichert als 2026-10-31 (LocalDate); wie in den Ansichten 31.10.2026
-			case "date", "reservationDate", "collectionDate" -> dateText(value.asText());
+			case "date", "reservationDate", "collectionDate" -> PaymentTexts.dateText(value.asText());
 			default -> value.isBoolean() ? (value.asBoolean() ? "ja" : "nein") : value.asText();
 			};
 			if (!text.isBlank()) {
@@ -368,14 +366,5 @@ public final class ConflictList {
 		Hall hall = hallId == null ? null : findHall.apply(hallId);
 		SeatingPlan plan = hall == null ? null : hall.findSeatingPlan(planId);
 		return plan == null ? EntityLabels.hallDisplayName(null) : EntityLabels.nameOrPlaceholder(plan.getName());
-	}
-
-	/** Ein Datum als {@code 31.10.2026}; was sich nicht als Datum lesen lässt, bleibt, wie es ist. */
-	private static String dateText(String text) {
-		try {
-			return DateTimeInput.formatDate(LocalDate.parse(text));
-		} catch (DateTimeParseException e) {
-			return text;
-		}
 	}
 }

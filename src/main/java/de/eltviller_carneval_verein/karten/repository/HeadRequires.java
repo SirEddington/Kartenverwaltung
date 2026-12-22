@@ -45,11 +45,6 @@ final class HeadRequires {
 		return headPayload != null && Requires.contains(headPayload.get(Requires.KEY), feature);
 	}
 
-	/** Eine Kopie des Inhalts mit bzw. ohne das Merkmal in {@code requires}; die anderen Merkmale bleiben. */
-	static ObjectNode with(ObjectNode headPayload, String feature, boolean required) {
-		return Requires.with(headPayload, feature, required);
-	}
-
 	/** Die Merkmale in {@code requires} des Inhalts; leer ohne Inhalt. */
 	static Set<String> features(ObjectNode headPayload) {
 		return headPayload == null ? Set.of() : Requires.features(headPayload.get(Requires.KEY));
@@ -112,7 +107,7 @@ final class HeadRequires {
 		// ohne Änderung im Event bleibt payments, wie es gespeichert ist: Der Kopf wird dafür allein nie geschrieben
 		boolean payments = stored.contains(Requires.PAYMENTS) || !changes.isEmpty();
 
-		ObjectNode payload = with(with(model, Requires.CASH_REGISTERS, cash), Requires.PAYMENTS, payments);
+		ObjectNode payload = Requires.with(Requires.with(model, Requires.CASH_REGISTERS, cash), Requires.PAYMENTS, payments);
 		Set<String> required = features(payload);
 		if (headChange != null) {
 			headChange = new Change(head, headChange.parents(), payload, false, headChange.note(), headChange.seen(),

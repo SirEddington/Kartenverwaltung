@@ -31,16 +31,16 @@ import de.eltviller_carneval_verein.karten.store.Version;
  */
 public final class BookingPayments {
 
-	/** Kennung der Zahlung, die aus den alten Feldern entsteht; fest, damit zwei Rechner dieselbe erste Zahlung haben. */
-	public static final String V1_ID = Payment.V1_ID;
-
-	static final String PAYMENTS = "payments";
+	/** Das Feld der Zahlungen einer Buchung. */
+	public static final String PAYMENTS = "payments";
 	/** Das Feld der Kennung einer Zahlung. */
 	static final String ID = "id";
+	/** Das Feld der Zahlungsart einer Zahlung. */
+	static final String METHOD = "method";
+	/** Das Feld des Betrags einer Zahlung; fehlt es, gilt der Preis der Buchung. */
+	static final String AMOUNT = "amount";
 	/** Das Feld des Zahldatums einer Zahlung. */
 	static final String DATE = "date";
-	/** Das Feld des Betrags einer Zahlung; fehlt es, gilt der Preis der Buchung. */
-	private static final String AMOUNT = "amount";
 
 	private static final String OLD_STATUS = "paymentStatus";
 	private static final String OLD_AMOUNT = "paidAmount";
@@ -51,8 +51,9 @@ public final class BookingPayments {
 
 	/**
 	 * Eine Kopie im neuen Format: Ein {@code payments} mit {@code null} oder {@code []} fällt weg; ohne Liste und mit
-	 * Zahlstatus ungleich {@code NONE} entsteht genau eine Zahlung mit der Kennung {@link #V1_ID}. Die drei alten
-	 * Schlüssel entfallen in jedem Fall; eine vorhandene Liste gilt vor den alten Feldern.
+	 * Zahlstatus ungleich {@code NONE} entsteht genau eine Zahlung mit der Kennung {@link Payment#V1_ID}; sie ist fest,
+	 * damit zwei Rechner dieselbe erste Zahlung haben. Die drei alten Schlüssel entfallen in jedem Fall; eine vorhandene
+	 * Liste gilt vor den alten Feldern.
 	 */
 	public static ObjectNode upgraded(ObjectNode booking) {
 		ObjectNode copy = booking.deepCopy();
@@ -69,8 +70,8 @@ public final class BookingPayments {
 		copy.remove(OLD_DATE);
 		if (list == null && status != null && status.isTextual() && !PaymentStatus.NONE.name().equals(status.asText())) {
 			ObjectNode payment = copy.objectNode();
-			payment.put(ID, V1_ID);
-			payment.set("method", status);
+			payment.put(ID, Payment.V1_ID);
+			payment.set(METHOD, status);
 			if (amount != null && !amount.isNull()) {
 				payment.set(AMOUNT, amount);
 			}
@@ -174,8 +175,8 @@ public final class BookingPayments {
 
 	/**
 	 * Die strittigen Feldgruppen des Vermerks, ein alter Vermerk über die Zahlung umgewandelt: Die Gruppe {@code payment}
-	 * mit einem der drei alten Schlüssel auf mindestens einer Seite wird zur Gruppe der Zahlung {@link #V1_ID}, beide
-	 * Ausschnitte als Liste {@code payments} (leer ohne Zahlung). Eine ganze strittige Liste im neuen Format bleibt die
+	 * mit einem der drei alten Schlüssel auf mindestens einer Seite wird zur Gruppe der Zahlung {@link Payment#V1_ID},
+	 * beide Ausschnitte als Liste {@code payments} (leer ohne Zahlung). Eine ganze strittige Liste im neuen Format bleibt die
 	 * Gruppe {@code payment}. Oberfläche und Konfliktaktionen lesen die Gruppen nur hierüber; der Vermerk ändert sich nicht.
 	 */
 	public static List<FieldConflict> conflictsOf(ConflictNote note) {
@@ -186,8 +187,8 @@ public final class BookingPayments {
 		if (!FieldGroups.PAYMENT.equals(conflict.group()) || !hasOldKey(conflict.mine()) && !hasOldKey(conflict.theirs())) {
 			return conflict;
 		}
-		return new FieldConflict(FieldGroups.entryGroup(FieldGroups.PAYMENT, V1_ID), upgradedSlice(conflict.mine()),
-				upgradedSlice(conflict.theirs()));
+		return new FieldConflict(FieldGroups.entryGroup(FieldGroups.PAYMENT, Payment.V1_ID),
+				upgradedSlice(conflict.mine()), upgradedSlice(conflict.theirs()));
 	}
 
 	private static boolean hasOldKey(ObjectNode slice) {
@@ -209,7 +210,7 @@ public final class BookingPayments {
 
 	/** Ob die Konfliktgruppe eine einzelne Zahlung ist ({@code payment:<id>}). */
 	public static boolean isSinglePayment(String group) {
-		return FieldGroups.splitEntryGroup(group).isPresent();
+		return FieldGroups.paymentIdOf(group).isPresent();
 	}
 
 	/**
@@ -221,8 +222,7 @@ public final class BookingPayments {
 	public static boolean carries(ObjectNode booking, String group, ObjectNode slice) {
 		ObjectNode now = normalized(booking);
 		ObjectNode wanted = normalized(slice);
-		return FieldGroups.splitEntryGroup(group)
-				.map(entry -> Objects.equals(paymentOf(now, entry[1]), paymentOf(wanted, entry[1])))
+		return FieldGroups.paymentIdOf(group).map(id -> Objects.equals(paymentOf(now, id), paymentOf(wanted, id)))
 				.orElseGet(() -> Objects.equals(now.get(PAYMENTS), wanted.get(PAYMENTS)));
 	}
 

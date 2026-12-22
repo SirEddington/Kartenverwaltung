@@ -63,7 +63,13 @@ class CashFiguresTest {
 
 		CashFigures.Soll soll = CashFigures.soll(List.of(first, second));
 
-		assertEquals(new CashFigures.Soll(900, 2, 1500, 1, 1000, 1, 2), soll);
+		assertEquals(300 - 200 + 800, soll.cashCents());
+		assertEquals(2, soll.cashCount(), "die Erstattung allein zählt nicht");
+		assertEquals(1500, soll.cardCents());
+		assertEquals(1, soll.cardCount());
+		assertEquals(1000, soll.transferCents());
+		assertEquals(1, soll.transferCount());
+		assertEquals(2, soll.totalCount(), "nicht 4, die Summe der Zeilen");
 		assertEquals(3400, soll.totalCents());
 	}
 

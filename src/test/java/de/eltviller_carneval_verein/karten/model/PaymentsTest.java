@@ -171,9 +171,6 @@ class PaymentsTest {
 		assertShare(plan.shares().get(2), seats.get(2), PaymentStatus.CASH, 1500);
 		assertShare(plan.shares().get(3), seats.get(3), PaymentStatus.CASH, 500);
 		assertShare(plan.shares().get(4), seats.get(3), PaymentStatus.CARD, 1000);
-		for (Booking seat : seats) {
-			assertEquals(0, plan.restOf(seat));
-		}
 
 		Payments.apply(plan);
 		for (Booking seat : seats) {
@@ -192,9 +189,10 @@ class PaymentsTest {
 		Payments.Plan plan = Payments.plan(seats, List.of(entry(PaymentStatus.CASH, 5000)), Booking::getOpenCents);
 		assertFalse(plan.exceedsOpen());
 		assertEquals(4, plan.shares().size());
+		assertShare(plan.shares().get(0), seats.get(0), PaymentStatus.CASH, 1500);
+		assertShare(plan.shares().get(1), seats.get(1), PaymentStatus.CASH, 1500);
+		assertShare(plan.shares().get(2), seats.get(2), PaymentStatus.CASH, 1500);
 		assertShare(plan.shares().get(3), seats.get(3), PaymentStatus.CASH, 500);
-		assertEquals(0, plan.restOf(seats.get(0)));
-		assertEquals(1000, plan.restOf(seats.get(3)));
 	}
 
 	@Test
@@ -236,7 +234,6 @@ class PaymentsTest {
 		assertEquals(2, plan.shares().size());
 		assertShare(plan.shares().get(0), open, PaymentStatus.CASH, 1500);
 		assertShare(plan.shares().get(1), partial, PaymentStatus.CASH, 1000);
-		assertEquals(0, plan.restOf(paid));
 	}
 
 	@Test
@@ -321,8 +318,6 @@ class PaymentsTest {
 		assertShare(plan.shares().get(0), seats.get(0), PaymentStatus.CASH, 2000);
 		assertShare(plan.shares().get(1), seats.get(1), PaymentStatus.CASH, 2000);
 		assertShare(plan.shares().get(2), seats.get(2), PaymentStatus.CASH, 1000);
-		assertEquals(1000, plan.restOf(seats.get(2)));
-		assertEquals(2000, plan.restOf(seats.get(3)));
 	}
 
 	@Test

@@ -1,6 +1,5 @@
 package de.eltviller_carneval_verein.karten.repository;
 
-import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -23,8 +22,8 @@ import de.eltviller_carneval_verein.karten.model.CashRegister;
 import de.eltviller_carneval_verein.karten.model.Event;
 import de.eltviller_carneval_verein.karten.model.Payment;
 import de.eltviller_carneval_verein.karten.model.PaymentStatus;
-import de.eltviller_carneval_verein.karten.model.TestPayments;
 import de.eltviller_carneval_verein.karten.model.Presentation;
+import de.eltviller_carneval_verein.karten.model.TestPayments;
 
 /** Die Feldgruppen müssen genau die Felder abdecken, die {@link UnitMapper} speichert. */
 class FieldGroupsTest {
@@ -50,7 +49,7 @@ class FieldGroupsTest {
 		booking.setCategory("Parkett");
 		booking.setWheelchairAccessible(true);
 		booking.setPrice(1500);
-		TestPayments.pay(booking, Payment.V1_ID, PaymentStatus.CASH, 1500, LocalDate.of(2026, 10, 2));
+		TestPayments.add(booking, Payment.V1_ID, PaymentStatus.CASH, 1500, LocalDate.of(2026, 10, 2));
 		booking.setCollected(true);
 		booking.setReservationDate(LocalDate.of(2026, 10, 1));
 		booking.setCollectionDate(LocalDate.of(2026, 10, 3));
@@ -184,12 +183,12 @@ class FieldGroupsTest {
 	@Test
 	void entryGroupNamesOnePayment() {
 		assertEquals("payment:v1", FieldGroups.entryGroup("payment", "v1"));
-		assertArrayEquals(new String[] { "payment", "v1" }, FieldGroups.splitEntryGroup("payment:v1").orElseThrow());
+		assertEquals(Optional.of("v1"), FieldGroups.paymentIdOf("payment:v1"));
 		// die Kennung reicht bis zum Ende, auch mit Doppelpunkt
-		assertArrayEquals(new String[] { "payment", "a:b" }, FieldGroups.splitEntryGroup("payment:a:b").orElseThrow());
+		assertEquals(Optional.of("a:b"), FieldGroups.paymentIdOf("payment:a:b"));
 		// keine Zahlung: die ganze Gruppe, eine Gruppe ohne Liste, ein unbekanntes Feld, keine Kennung
 		for (String group : List.of("payment", "customer:v1", "price:v1", "x-neu:v1", "payment:", ":v1", "")) {
-			assertTrue(FieldGroups.splitEntryGroup(group).isEmpty(), group);
+			assertTrue(FieldGroups.paymentIdOf(group).isEmpty(), group);
 		}
 	}
 }

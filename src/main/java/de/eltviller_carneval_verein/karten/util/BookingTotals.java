@@ -8,9 +8,9 @@ import de.eltviller_carneval_verein.karten.model.PaymentStatus;
 
 /**
  * Zählungen und Umsätze über Buchungen, in Cent: Einnahmen und die Zahlen je Zahlungsart mit den Zahlungen
- * ({@link Booking#amountCents}, KARV-199), alles andere mit dem geltenden Preis jeder Buchung ({@link Booking#getEffectivePrice()}). Eine Quelle für
- * Event-Übersicht, Statistik und Kassenabgleich, damit alle für dieselben Daten dieselben Zahlen zeigen. Buchungen ohne
- * Platz zählen wie jede andere Buchung mit.
+ * ({@link Booking#amountCents}, KARV-199), alles andere mit dem geltenden Preis jeder Buchung
+ * ({@link Booking#getEffectivePrice()}). Eine Quelle für Event-Übersicht, Statistik und Kassenabgleich, damit alle für
+ * dieselben Daten dieselben Zahlen zeigen. Buchungen ohne Platz zählen wie jede andere Buchung mit.
  *
  * @param paid           Anzahl bezahlter Buchungen ({@link Booking#isPaid()}, mit Freikarten)
  * @param reserved       Anzahl reservierter Buchungen (mit Nachnamen, auch wenn bezahlt)

@@ -38,11 +38,11 @@ import de.eltviller_carneval_verein.karten.ui.LiveViews;
 import de.eltviller_carneval_verein.karten.ui.LiveViews.Registration;
 import de.eltviller_carneval_verein.karten.ui.SaveShortcut;
 import de.eltviller_carneval_verein.karten.ui.StatusMessage;
+import de.eltviller_carneval_verein.karten.ui.event.PresentationTables.Item;
 import de.eltviller_carneval_verein.karten.ui.input.InputConverters;
 import de.eltviller_carneval_verein.karten.ui.input.InputIssue;
 import de.eltviller_carneval_verein.karten.ui.input.ParsingTextFieldTableCell;
 import de.eltviller_carneval_verein.karten.ui.input.SpinnerInput;
-import de.eltviller_carneval_verein.karten.ui.event.PresentationTables.Item;
 import de.eltviller_carneval_verein.karten.ui.input.TableInput;
 import de.eltviller_carneval_verein.karten.ui.sales.PaymentCell;
 import de.eltviller_carneval_verein.karten.util.MoneyFormat;
@@ -568,8 +568,7 @@ public class EventEditController {
 		});
 
 		// Gezahlter Betrag: leer ohne Zahlung, bearbeitbar nur bei genau einer; 0 und leer lehnt schon die Zelle ab (INP-005)
-		colSeatPaidAmount.setCellValueFactory(cell -> new SimpleObjectProperty<>(cell.getValue().hasPayments()
-				? MoneyFormat.toEuros(cell.getValue().getPaidCents()) : null));
+		colSeatPaidAmount.setCellValueFactory(cell -> new SimpleObjectProperty<>(PaymentCell.paidEuros(cell.getValue())));
 		colSeatPaidAmount.setCellFactory(ParsingTextFieldTableCell.forTableColumn(new GermanDecimalStringConverter(), InputIssue.NOT_A_NUMBER, "Bezahlt",
 				EntityLabels::booking, PaymentCell::hasOnePayment, PaymentCell::amountIssue));
 		colSeatPaidAmount.setOnEditCommit(e -> {
