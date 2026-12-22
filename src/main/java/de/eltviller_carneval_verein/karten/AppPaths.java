@@ -1,6 +1,7 @@
 package de.eltviller_carneval_verein.karten;
 
 import java.io.File;
+import java.util.function.Function;
 
 /** Feste Speicherorte der Anwendung, unabhängig vom Arbeitsverzeichnis. */
 public final class AppPaths {
@@ -20,13 +21,24 @@ public final class AppPaths {
 	 * Rechner-Kennung und eigene Einstellungen samt gemeinsamem Ordner).
 	 */
 	public static File appDataDir() {
-		String override = System.getProperty(APP_DATA_PROPERTY);
+		return appDataDir(System::getProperty, System::getenv);
+	}
+
+	/**
+	 * Wie {@link #appDataDir()}, aber mit übergebenen Quellen (KARV-139: Log-Ordner, wie ihn Programme außerhalb des
+	 * MSIX-Pakets sehen, und Tests).
+	 *
+	 * @param properties Systemeigenschaften nach Namen ({@code null}, wenn nicht gesetzt)
+	 * @param environment Umgebungsvariablen nach Namen ({@code null}, wenn nicht gesetzt)
+	 */
+	public static File appDataDir(Function<String, String> properties, Function<String, String> environment) {
+		String override = properties.apply(APP_DATA_PROPERTY);
 		if (override != null && !override.isBlank()) {
 			return new File(override);
 		}
-		String localAppData = System.getenv("LOCALAPPDATA");
+		String localAppData = environment.apply("LOCALAPPDATA");
 		return (localAppData != null && !localAppData.isBlank())
 				? new File(localAppData, "EltvillerCarnevalVerein" + File.separator + "Kartenverwaltung")
-				: new File(System.getProperty("user.home"), ".kartenverwaltung");
+				: new File(properties.apply("user.home"), ".kartenverwaltung");
 	}
 }

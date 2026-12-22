@@ -40,10 +40,11 @@ Kartenverwaltung/
     │   │   ├── tracking/     (2 classes)
     │   │   ├── settings/     (3 classes)
     │   │   ├── update/       (40 classes)
+    │   │   ├── feedback/     (4 classes)
     │   │   ├── util/         (6 classes)
     │   │   └── ui/           (33 classes in the root package)
     │   │       ├── accounting/ (7)  backup/ (6)   event/ (11)   hall/ (17)   input/ (18)
-    │   │       └── menu/ (2)        sales/ (60)   settings/ (9) shared/ (30)
+    │   │       └── menu/ (2)        sales/ (60)   settings/ (9) shared/ (32)
     │   └── resources/de/eltviller_carneval_verein/karten/
     │       ├── patchnotes.md     Patch notes of every version (KARV-125), newest first
     │       └── ui/
@@ -130,6 +131,11 @@ Without JavaFX.
 - **Patch notes (KARV-125):** `PatchNotes` (reads and checks `patchnotes.md`), `PatchNotesOnStart` (what to show
   after an update), `PatchNotesExport` (command line, prints the GitHub release text).
 
+### `feedback`
+Without JavaFX (KARV-139). `FeedbackForm` (the two forms and their system properties), `FeedbackLinks` (checks the
+address templates once per run and fills in the encoded facts), `MachineFacts` (version, system, computer name; the
+text for the dialog), `LogFolder` (the log folder as programs outside the MSIX package see it).
+
 ### `util`
 Small pure helpers: `MoneyFormat`, `BookingTotals`, `PaymentState` (what is left to pay, the methods of a booking),
 `PaymentTexts` (one payment as text), `NumberText`, `Angles`.
@@ -143,7 +149,7 @@ Small pure helpers: `MoneyFormat`, `BookingTotals`, `PaymentState` (what is left
 | `event` | Event overview, create/edit, presentations, cash registers (KARV-144: `CashRegisterSection` for rows, texts and rules without JavaFX, `CashRegisterTable` for the table), the cell "Zahlungsart" of the booking table (`PaymentMethodCell`), templates (copies), seating plan switch, locked entry guard |
 | `hall` | Hall management and editor, hall plan and seating plan drawing (`SeatingPlanDrawing`, `PlanNodeFactory`), seat layout (`SeatingPlanLayout`), labels (`PlanText`, `PlanLabels`, `PlanLabelOptions`), row fill dialog, bulk edits of rows (`TableRowBulkEdit`) |
 | `settings` | Searchable settings screen with the sections "Gemeinsamer Ordner", "Anzeige" and "Info und Updates"; `PatchNoteActions` |
-| `shared` | Shared-folder start/connect flow, sync indicator and info window, operator dialog, locked units, data reload, update flow, footer hints, start prompt, `PatchNotesWindow` ("Was ist neu"), `DialogConfirmation` |
+| `shared` | Shared-folder start/connect flow, sync indicator and info window, operator dialog, locked units, data reload, update flow, footer hints, start prompt, `PatchNotesWindow` ("Was ist neu"), `DialogConfirmation`, `FeedbackDialog` ("Vorschlag oder Fehler melden", KARV-139) |
 | `backup` | Restore dialog and catalogs for events and halls |
 | `input` | Parsing text fields, spinners, date/time, rotation and number inputs with inline feedback (`INP-` messages). The spreadsheet-like table handling `TableInput` works against `TableAccess` with two implementations, `TableViewAccess` and `TreeTableViewAccess`, and shares its mouse and scroll helpers with the ticket table in `TableGestures`; the parsing text cells share their logic in `ParsingEditing` (`ParsingTextFieldTableCell` and `ParsingTextFieldTreeTableCell`, `ParsingCell` marks the cells `TableInput` edits itself) |
 | *(root)* | Savers, `LeaveGuard`, `ChangeTrigger`, `LiveUpdates`, `LiveValidator`, conflict dialog/list/indicator, status footer, `DisplayPreferences` (the app-wide "Anzeige" choices) |
@@ -164,6 +170,8 @@ Controllers are referenced by `fx:controller` in the FXML files under `src/main/
   `JsonNode` trees). It sees the shared folder through `SharedFolderAccess`, which `MainApp` connects to
   `SyncService`. `ui.shared.UpdateFlow`, `UpdateIndicator`, `UpdateHint`, `StartPrompt`, `UpdateTexts` and
   `ui.settings.InfoSection` build on it.
+- `feedback` uses neither JavaFX nor `ui` nor `store`; it uses only `update.AppVersion` and, from the root package,
+  `AppPaths` and `AppLogging`. The computer name and the text for a missing version come in from `ui.shared.FeedbackDialog`.
 - A payload enters the model only through `UnitMapper.readUnit` (`ArchitectureGuardTest`).
 - Logic that has to be tested without a running JavaFX toolkit is kept in plain classes (e.g. `ConnectFlow`,
   `SyncStatus`, `LockedSeats`, `PlaceAssignment`) with a thin JavaFX wrapper next to it.

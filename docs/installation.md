@@ -138,6 +138,37 @@ and later, see [decisions.md](decisions.md#boundary-to-10x)). So:
    a workstation that opened it in the editor holds back changes to that hall from other workstations until it is
    restarted.
 
+## Feedback form (optional)
+
+*Einstellungen → Info und Updates* and the SYS-001 dialog can open a form in the browser for reporting a suggestion or
+an error (KARV-139). The app only opens an address; it holds no credentials and sends nothing itself. Without the
+settings below the app shows no button for it.
+
+1. In Jira, create a service space (Jira Service Management, team-managed) with two request types, for example
+   "Vorschlag/Idee" and "Fehler melden", each with a summary and a description.
+2. Allow reporting without an account: a site admin allows access to the help center without logging in (customer
+   access / help center permissions), and in the service space *Space settings → Access → Customer permissions* set
+   "Channel access" to "Open". People reporting still enter an e-mail address; Jira creates a customer account for it.
+3. Open each request form in the browser and copy its address (`https://<site>.atlassian.net/servicedesk/customer/portal/<n>/create/<id>`).
+   Append the fields to prefill, for example `?description={angaben}`. Placeholders: `{version}`, `{system}`,
+   `{rechner}` (computer name at the shared folder) and `{angaben}` (all three in one line). They may only appear in
+   the query part (after `?`, before `#`); the app encodes the values. The rest of the address must already be
+   encoded, as the browser shows it.
+4. Set both addresses as system properties in `conveyor.conf`, inside `app.jvm`:
+
+   ```
+   options += "-Dkarten.meldung.vorschlag=https://<site>.atlassian.net/servicedesk/customer/portal/1/create/10?description={angaben}"
+   options += "-Dkarten.meldung.fehler=https://<site>.atlassian.net/servicedesk/customer/portal/1/create/11?description={angaben}"
+   ```
+
+   In Eclipse the same `-D…` go into the VM arguments; `./mvnw javafx:run` does not pass them on.
+5. Check it once on an installed package: both buttons open the form, and the log lists no warning
+   "Formular zum Melden nicht eingestellt". An invalid address (no `https`, an unknown placeholder such as
+   `{Version}`, an unencoded space) only hides its button and writes that warning with the reason.
+
+Prefilling through the address is not officially documented for the cloud portal and can get lost, for example when
+the portal first asks for the e-mail address. The dialog therefore shows the same facts with "Kopieren".
+
 ## Releasing
 
 This section describes how a release is built. Which branches are merged, created and deleted, and when, is described

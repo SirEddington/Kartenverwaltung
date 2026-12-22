@@ -64,4 +64,7 @@ module Kartenverwaltung {
 
     // Update-Prüfung (KARV-131, ohne JavaFX)
     exports de.eltviller_carneval_verein.karten.update;
+
+    // Vorschläge und Fehler melden (KARV-139, ohne JavaFX)
+    exports de.eltviller_carneval_verein.karten.feedback;
 }
