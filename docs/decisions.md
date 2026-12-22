@@ -103,10 +103,10 @@ not contain `_`, so the prefix is unambiguous (`UnitKey`).
 **Decision:** The store resolves lost versions generically (merge version with parents `[theirs, mine]`) but takes
 the content from a `ConflictPolicy` per unit type, installed by `repository.ConflictPolicies`.
 
-**Why:** The store stays testable without the domain, and the domain rules (three-way merge per field group;
-payment and price coupled; a cancelled seat sold again; a double sale moving "mine" to *unassigned* instead of
-dropping it) live where the model is known. Policies are pure functions on JSON copies, so they can run on the
-store's background thread.
+**Why:** The store stays testable without the domain, and the domain rules (three-way merge per field group, for
+payments [per payment](#payments-per-booking-karv-199); a cancelled seat sold again; a double sale moving "mine" to
+*unassigned* instead of dropping it) live where the model is known. Policies are pure functions on JSON copies, so
+they can run on the store's background thread.
 
 **Without a policy** the default is "theirs stays" with note `UNMERGED`, which is safe but visible as a conflict.
 
@@ -223,7 +223,7 @@ operation that takes longer. Speeding up large batches is a follow-up.
 **Decision:** Versions 1.1 and later keep what they do not understand. Unknown fields survive load, edit, save, copy
 and merge (`UnknownFields`, an any-setter/any-getter on every model class); unknown values of tolerant enums
 (`Shape`, `TextAlignH`, `TextAlignV`) load with a fallback and keep the original on save; content that must not be
-processed without understanding it (an unknown `paymentStatus`, a `requires` entry) locks the unit like a version of
+processed without understanding it (an unknown payment method, a `requires` entry) locks the unit like a version of
 a newer program (SYS-009). `StoreCodec.FORMAT` stays `1`; the envelope of the version files does not change.
 
 **Why:** Workstations share one folder and are not updated at the same moment. An older version that silently drops
@@ -253,6 +253,9 @@ a list.
 
 ### Rules for new fields
 
+`Booking.payments` (1.2) departs from two of these rules: it wins over the old fields it replaces, and payment data
+live only in the new field. Why that is allowed: [Payments per booking](#payments-per-booking-karv-199).
+
 - A new field is absent or `null` while it has its default value (`FieldMerge` treats absent and `null` as equal,
   `false` and `""` are not).
 - It needs no group-wise merging with existing fields, and it is no identifier that has to stay unique when copying.
@@ -264,7 +267,7 @@ a list.
 - **Strict only through `requires`.** A new field or enum that a later version treats strictly in its own gate rule
   is just an unknown field for older versions: they keep it and lock nothing.
 - **Never remove enum values**, neither from strict nor from tolerant enums. The gate cannot tell "unknown because
-  newer" from "unknown because removed": a removed payment status would lock every old booking with that value for
+  newer" from "unknown because removed": a removed payment method would lock every old booking with that value for
   good, with the wrong message (SYS-009); a removed tolerant value would show old data with the fallback. Mark a
   value as deprecated instead (not selectable in the UI, still readable). `FormatGuardTest` keeps a fixed list of
   values per stored enum and fails when one is missing.
@@ -288,6 +291,7 @@ Removed fields are never reused. The lists are per class and live in the `@JsonI
 |---|---|
 | `Presentation` | `tables`, `defaultTableWidth`, `defaultTableHeight`, `defaultSeatWidth`, `defaultSeatHeight`, `hallWidth`, `hallHeight`, `tableRows`, `hallObjects` |
 | `SeatingPlan` | `defaultSeatHeight` |
+| `Booking` | `paymentStatus`, `paidAmount`, `paymentDate` (still read from data of 1.1, see [Payments per booking](#payments-per-booking-karv-199)) |
 | `Seat` | `height`, `price`, `paymentStatus`, `collected`, `lastName`, `firstName`, `email`, `comment` |
 
 `requires` is reserved. No model class has a property of that name, and the unit classes never write it from a freshly
@@ -304,14 +308,26 @@ workstation right after the update knows the head but not yet the cash registers
 remove the lock. So the feature on the head follows the **units in the version store** (`HeadRequires`), and a stored
 feature **stays until a save deletes the last cash register** of the event. The cost, accepted: a head can keep the
 feature although every cash register is deleted (or there never was one), and the event then stays locked for 1.1.
+`payments` (KARV-199) follows the save itself: every booking that is written carries it, and the head gets it with the
+first save that writes anything in the event and **never loses it**. The two features are independent of each other.
 
-The gate (`ContentGate`) calls a version too new if `requires` is present, not `null`, and not an array of texts the
-program knows (`Requires.KNOWN`: `cashRegisters` since 1.2; absent, `null` and `[]` mean "nothing required"), or if a
-booking has a `paymentStatus` that is not `null` and not the name of a `PaymentStatus` (a number counts as unknown).
-`rulesId()` is computed from these inputs, so a new `PaymentStatus` value or a new known feature changes it, and the
-startup index then resolves the units again. `EventHeadPolicy` keeps `requires` out of the group-wise comparison and
-sets the feature in the result if either side carries it, without a conflict note. Comparisons for "changed locally"
-ignore `requires` on the head, so a head never counts as changed by the user because of it.
+The gate (`ContentGate`, rules in `ContentRules`) calls a version too new if
+
+- `requires` is present, not `null`, and not an array of texts the program knows (`Requires.KNOWN`: `cashRegisters`
+  and `payments` since 1.2; absent, `null` and `[]` mean "nothing required"),
+- a booking has a `paymentStatus` that is not `null` and not the name of a `PaymentStatus` (a number counts as
+  unknown), even next to a readable payment list, or
+- a booking has `payments` that are malformed: not an array; an entry that is no object; an `id` that is missing,
+  empty, no text or used twice; a `method` that is not the name of a `PaymentStatus` other than `NONE`; an `amount`
+  that is neither absent, `null` nor an integer (`1500.0` counts as malformed, as does a number beyond `int`); a `date`
+  that is neither absent, `null` nor `YYYY-MM-DD`. Any fallback would silently lose or misread money, so the booking is
+  locked (SYS-009) and its last readable state stays; the rest of the event is not affected.
+
+`rulesId()` is computed from the known values and features, so a new `PaymentStatus` value or a new known feature
+changes it, and the startup index then resolves the units again. A changed rule needs a new `gate-<n>` in it.
+`EventHeadPolicy` keeps `requires` out of the group-wise comparison and gives the result every known feature that
+either side carries, without a conflict note. Comparisons for "changed locally" ignore `requires`, so neither a head
+nor a booking counts as changed by the user because of it.
 
 ### Boundary to 1.0.x
 
@@ -322,8 +338,8 @@ against tag `1.0.1`):
   `OK`): the seat looks free and can be sold twice.
 - `HallObject` has no `ignoreUnknown` in 1.0.x, and `shape`/alignment are strict there: a new field on a hall object
   or a new shape or alignment value makes the whole hall unreadable on 1.0.x, and its presentations freeze.
-- 1.0.x does not know `requires` and drops it on save. Since 1.2 uses it (`cashRegisters`), no workstation at the same
-  folder may run 1.0.x any more.
+- 1.0.x does not know `requires` and drops it on save. Since 1.2 uses it (`cashRegisters`, `payments`), no workstation
+  at the same folder may run 1.0.x any more. A paid booking of 1.2 would also look unpaid there.
 - A hall saved by 1.1 counts as changed on 1.0.x, and its next hall save there drops the keys only 1.1 knows (text
   and alignment on tables).
 - If a downgrade keeps the index folder of 1.1, 1.0.1 warns "Unbekanntes Format des Index: 5" and rebuilds the index
@@ -359,8 +375,9 @@ For every release, create the sample for the new version from the final release 
 3. `FormatSamplesTest` picks up every folder automatically: every version must load all samples, nothing counts as
    changed, and saving without a change writes nothing. Samples are immutable; the tests copy them first.
 
-The generator also writes the cash registers of 1.2: a presentation whose counted amount sits only in the old fields,
-one cash register of each kind, and the head with `requires`. The sample for 1.2 is created at release time, as above.
+The generator also writes what 1.2 adds: a presentation whose counted amount sits only in the old fields, one cash
+register of each kind, a booking with a split payment, one with a refund, and `requires` on the head and the bookings.
+The sample for 1.2 is created at release time, as above.
 
 ## One instance per machine, random machine id
 
@@ -712,7 +729,7 @@ install.
 ## Accessible seat display (KARV-26)
 
 **Decision:** With "Barrierefreie Sitzdarstellung" (menu "Anzeige", on by default) the seat status no longer depends on
-color alone: free is white with a green ring, reserved yellow with dark stripes, sold solid red, blocked gray with a
+color alone: free is white with a green ring, reserved orange with dark stripes, sold solid red, blocked gray with a
 white cross. A legend below the plan explains it. The customer display only distinguishes free (ring) and taken (red).
 Switched off, the plain colors of earlier versions apply. The choice is stored as `display.seatPatterns`.
 
@@ -919,7 +936,72 @@ would conflict over the whole list. A unit below the event is merged by the exis
   the overall balance.
 
 **Consequence:** An event with a saved register no longer opens on 1.1, and no workstation at the same folder may run
-1.0.x (it drops `requires`). The patch notes of 1.2.0 say so.
+1.0.x (it drops `requires`). Since KARV-199 the lock for 1.1 already comes with the first save in the event (next
+section). The patch notes of 1.2.0 say so.
+
+## Payments per booking (KARV-199)
+
+**Decision:** A booking has a list of payments (`Booking.payments`, `model/Payment`) instead of one payment status with
+one amount and one date. A payment has an id, a method (`CASH`, `CARD`, `TRANSFER`), an amount in cents and a date; a
+negative amount is a refund. The fields `paymentStatus`, `paidAmount` and `paymentDate` of `Booking` are gone (burned
+names). The rules live in `model/Payments` and `Booking`.
+
+**Why:** Customers pay partly in cash and partly by card, pay the rest later, or get money back. With one status a
+booking counted as paid as soon as a method was set, whatever the amount. A list inside the booking and not a unit per
+payment, because payments belong to the booking: they move with it, are cancelled with it, and no other workstation
+edits them on their own.
+
+**Meaning of "paid":** A booking is paid if it has a payment and nothing is open (price minus the sum of the
+payments = 0), or if it is a free ticket (reserved, price 0, no payment). Everything else with a name or a payment is
+"reserved": partly paid, refund due, not paid yet. The state is computed, never stored. Two groups of old bookings
+therefore look different after the update: a paid booking whose amount differs from the price is now orange and no
+longer counts as paid, and a reserved one for 0 € without a payment method is now red and does. Expected cash and
+revenue stay the same.
+
+**How:**
+- **Data from 1.1** are converted when read (`repository/BookingPayments`), on JSON level and without the model or the
+  price. The one old payment gets the fixed id `"v1"`: two workstations that convert the same booking and each add a
+  payment still agree on the first one. Loading writes nothing; a booking is written in the new form when somebody
+  changes it.
+- **A payment without an amount** exists only from 1.1 and means "the price at the time". It counts as the current
+  price and gets the former price as its amount as soon as the price changes, so a payment never changes in hindsight:
+  on a price change (`SaleDates`, `Payments.keepAmountlessAtPrice`), when taking one's own value of the payment or the
+  price in the conflict dialog (`ConflictActions`), and in the seat dialog, which uses the price it showed when it
+  opened even if the standard price changes in the meantime.
+- **Lock for 1.1 through `requires`**, feature `payments`. Every booking 1.2 writes carries it, also one without a
+  payment and one written by a conflict resolution (`BookingPayments.withRequires`). The head of the event gets it with
+  the first save that writes anything in the event, even only a cancellation, and keeps it for good (`HeadRequires`);
+  bookings are not rewritten for it. A save without a change writes nothing. If the head is damaged or waiting, sales
+  are saved without it and the next save catches up; the bookings are locked for 1.1 on their own. Why at once and not
+  with the first split payment: 1.1 does not know the list at all and would show every booking of 1.2 as unpaid.
+- **Two exceptions from "Rules for new fields"**, both covered by this lock. The list wins over the old fields if a
+  booking has both, because the old fields can express only one payment; and payment data live only in the new field,
+  because 1.1 cannot open such a booking anyway.
+- **Merging is per payment** (`FieldMerge`, group `payment`, key `id`): payments added on two workstations are both
+  kept, and only a payment changed differently on both sides is disputed ("theirs" stays, conflict group
+  `payment:<id>`). If the same money was entered on both, the booking shows "X zu erstatten": a payment too many is
+  visible, a missing one would not be.
+- **The list belongs to its booking id.** If two workstations put different bookings on a seat, the whole list goes
+  with the booking whose id the result carries and is never mixed: `"v1"` exists in every converted booking, and money
+  must not end up with another customer. If the side that gives way had payments of its own, the list is disputed as a
+  whole. If both sides carry the same booking, payments are merged per id, also when the common base was another booking.
+- **Payment and price are no longer coupled.** Until 1.1 a merge kept both together, because a paid seat stayed red
+  although the amount no longer matched. Now the result shows the difference by itself (orange, "Noch X offen" or "X zu
+  erstatten", `SEA-020`).
+- **Paying several seats at once** splits every payment into one payment per seat, seat after seat in place order and
+  bookings without a seat last (`Payments.plan`). The order is fixed when the dialog opens: it depends on the booking
+  id where places are equal, and applying the dialog can give a free booking a new id. Otherwise the result could
+  differ from the preview.
+- **Cash figures** add up the payments, also those of partly paid bookings; a refund reduces the total of its method.
+  The number of tickets counts a booking in each of its methods and once in "Gesamt" (`BookingTotals`, `CashFigures`).
+
+**Names in use:** `payments` on `Booking`; `id`, `method`, `amount`, `date` on `Payment`; `payments` as a feature in
+`requires`; `"v1"` as a payment id for converted payments only, new payments get a UUID. The codes `SEA-013` and
+`INP-004` are reserved and not issued.
+
+**Known limit:** If both workstations add a payment to the same booking at nearly the same time, one of them merges the
+two, and the other removes its own payment before it has seen that merge, the removed payment can come back without a
+conflict note. The booking then shows "X zu erstatten" if the sum exceeds the price.
 
 ## OpenPDF 1.3.x
 

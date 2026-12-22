@@ -70,7 +70,8 @@ Plain mutable Java objects serialized by Jackson:
 | `Event` | name, description, `archived`, list of `Presentation`, list of `CashRegister` (sorted by id) |
 | `Presentation` | date, time, `hallId`, `seatingPlanId`, default `price` (cents), bookings; `actualCashAmount` and `cashDifferenceComment` are the *old fields* of the cash register (since 1.2) |
 | `CashRegister` | id (tells the kind: presentation id, `_event`, `_<uuid>`), `name` (`null` = default name), `allPresentations`, `presentationIds`, `actualCashAmount` (cents), `cashDifferenceComment` |
-| `Booking` | `seatId` plus a snapshot of the seat (row label, table/seat number, category, wheelchair), price override, `PaymentStatus` (`NONE`, `CASH`, `CARD`, `TRANSFER`), `paidAmount`, collected flag, reservation/payment/collection dates, customer name, e-mail, comment, `unassigned` |
+| `Booking` | `seatId` plus a snapshot of the seat (row label, table/seat number, category, wheelchair), price override, list of `Payment`, collected flag, reservation/collection dates, customer name, e-mail, comment, `unassigned`; paid, open amount and `SeatStatus` are computed |
+| `Payment` | id (`"v1"` for a payment converted from 1.1), method (`PaymentStatus`: `CASH`, `CARD`, `TRANSFER`), amount (cents, negative = refund, `null` only from 1.1), date; immutable (since 1.2) |
 | `Hall` | dimensions, `HallObject`s (shapes with text), `SeatingPlan`s |
 | `SeatingPlan` | default table/seat sizes (50 × 320 cm, seat 45 cm), `TableRow`s (position, angle, gaps, aisle), `Table`s with text settings, each with `Seat`s |
 | `Seat` | number, position, `width` = diameter (`radius()`, fallback 10 cm), category, wheelchair flag |
@@ -79,8 +80,10 @@ Money is always `int` cents. Rules that every UI path must apply the same way li
 
 - `BookingSync` reconciles a presentation's bookings with its seating plan. It never drops a booking with data and
   never assigns one seat to two bookings; bookings whose seat disappeared become "unassigned" (*ohne Platz*).
-- `SaleDates.change` sets reservation/payment/collection dates and the paid amount when a booking's state changes.
-  The setters stay dumb because Jackson calls them while loading.
+- `SaleDates.change` sets reservation and collection dates when a booking's state changes, and fixes the amount of a
+  payment without one when the price changes. The setters stay dumb because Jackson calls them while loading.
+- `Payments` (KARV-199) adds, changes and removes payments, pays the open rest and spreads payments over several
+  bookings (`plan`, `apply`) ([decisions.md](decisions.md#payments-per-booking-karv-199)).
 - `BookingCancellation` turns a seat booking into an empty placeholder with a new id.
 - `BookingMove` (KARV-140) plans and runs the move of bookings to other seats of a presentation. A booking keeps its id,
   chains of moves and swaps are resolved by a fixed rule, and a plan that no longer matches is not run
@@ -133,14 +136,19 @@ bridge between model and store.
   user is editing are *deferred* (shown in the footer); bookings whose seat is not in the model yet are *held*.
 - **Conflict policies** (`EventHeadPolicy`, `PresentationPolicy`, `CashRegisterPolicy`, `BookingPolicy`,
   `HallPolicy`): per unit type, a
-  three-way merge (`FieldMerge`, per `FieldGroups`) of *base*, *mine* and *theirs*. `BookingPolicy` additionally
+  three-way merge (`FieldMerge`, per `FieldGroups`, the payments of a booking per payment id) of *base*, *mine* and
+  *theirs*. `BookingPolicy` additionally
   tracks booking moves and cancellations (`BookingTrail`, `BookingFate`) and turns a double sale into "mine moves to
   *unassigned*" instead of losing a sale.
+- **Payments of 1.1** (`BookingPayments`, KARV-199): converts the old payment fields of a booking to the list, on JSON
+  level, for every way a booking is read, compared or merged; also brings the versions a policy sees into one form,
+  puts `requires: ["payments"]` on every booking that is written, and converts old conflict notes.
 - **Content rules** (`ContentRules`): what the store's `ContentGate` treats as too new in content (`requires`, an
-  unknown `paymentStatus`).
-- **Lock for 1.1** (`HeadRequires`, KARV-144): the save derives `requires: ["cashRegisters"]` on the event head from the
-  cash register units in the version store, writes the head along when the feature changes and orders the changes of a
-  save so that a break-off never leaves 1.1 an event with emptied old fields.
+  unknown payment method, a malformed payment list).
+- **Lock for 1.1** (`HeadRequires`, KARV-144, KARV-199): the save derives `requires` on the event head: `cashRegisters`
+  from the cash register units in the version store, `payments` as soon as it writes anything in the event. It writes
+  the head along when a feature changes and orders the changes of a save so that a break-off never leaves 1.1 an event
+  with emptied old fields.
 - **Restore** (`RestorePlanner`, `CashRestore`): computes save points from the valid chains of an event's or hall's
   units; the restore itself is a normal save of the target state. Cash registers stay as they are: the target state
   takes their current state, and only presentations and bookings go back (`CashRestore`). Chains of cash register units
@@ -209,11 +217,11 @@ fingerprint over file names, sizes and modification times. Only units whose fing
 index is a cache, never an arbiter: losing it costs time, not correctness.
 
 **Locked units.** A unit whose only version is unreadable (SYS-008) or was written by a newer program version
-(SYS-009) is locked. SYS-009 also covers content this version cannot process safely: a `requires` entry or an unknown
-payment status (`ContentGate`, rules in `repository.ContentRules`); the version is read but marked as too new in
-content, and `ChainResolver` steps over it. The UI lists locked units under "gesperrte Einträge", shows affected seats
-as blocked (`ui.sales.LockedSeats`), and offers a reset to the last readable state for damaged ones. A newer
-workstation that writes a readable state unlocks the unit.
+(SYS-009) is locked. SYS-009 also covers content this version cannot process safely: a `requires` entry, an unknown
+payment method or a malformed payment list (`ContentGate`, rules in `repository.ContentRules`); the version is read
+but marked as too new in content, and `ChainResolver` steps over it. The UI lists locked units under "gesperrte
+Einträge", shows affected seats as blocked (`ui.sales.LockedSeats`), and offers a reset to the last readable state for
+damaged ones. A newer workstation that writes a readable state unlocks the unit.
 
 ### `tracking` – unsaved changes
 
@@ -283,7 +291,7 @@ Notable 1.1 pieces:
 - **Labels** (`ui.hall.PlanText`): one computation for hall objects and tables. A table label is computed in the
   unrotated table (rotation from the table axis), turns with the table and never stands upside down.
 - **Seat look** (`ui.sales.SeatLook`): fill per `SeatStatus`. With the accessible display (KARV-26) free is a white
-  seat with a green ring, reserved yellow with dark stripes, sold solid red, blocked gray with a white cross; rings and
+  seat with a green ring, reserved orange with dark stripes, sold solid red, blocked gray with a white cross; rings and
   stripes are gradients with hard stops, only the cross is a separate node that lets clicks through.
 - **Display preferences** (`ui.DisplayPreferences`, KARV-76): one app-wide instance of the "Anzeige" choices
   (`PlanLabelOptions`, seat patterns, selection hint with its placement and edge avoidance, summary placement), shared by sales view, customer display and
@@ -352,12 +360,19 @@ Notable 1.2 pieces:
   model, like `LockedEntryGuard` does for presentations. The state "registers not yet reconciled" comes from the
   repository per event. The restore dialog reads the registers first and lists the amounts counted since the chosen
   state (`StoreEventRepository.countedSince`, `CountedCash`, text in `EventBackupCatalog`).
+- **Payments in the UI** (KARV-199): everything that decides is free of JavaFX. `ui.sales.PaymentEdit` holds the
+  payments while the seat dialog is open (lines, suggestion, state, distribution over several seats with its preview,
+  rejected amounts); `SeatDetailPopup` only shows it. `ui.sales.PaymentCell` decides what the cells "Zahlungsart",
+  "Bezahlt (€)" and "Bezahlt am" offer and do, for the ticket table and the event editor (its cell is
+  `ui.event.PaymentMethodCell`). The texts come from `util.PaymentState` ("Noch 10,00 € offen", "Bar + Karte") and
+  `util.PaymentTexts` (one payment, for messages and the conflict dialog). `BookingTotals` and
+  `ui.accounting.CashFigures` add up the figures.
 
 ## Data flow
 
 **Saving a sale (shared mode):**
 
-1. A controller changes a `Booking` through `SaleDates.change`.
+1. A controller changes a `Booking` through `SaleDates.change`, its payments through `Payments`.
 2. `ChangeTrigger` → `ChangeTracker` marks the event dirty; with "Buchungen sofort speichern" on, `BookingAutoSave`
    schedules `EventSaver.save`.
 3. `EventSaver` validates the event, then `StoreEventRepository.save` diffs against `UnitBaseline` and calls
