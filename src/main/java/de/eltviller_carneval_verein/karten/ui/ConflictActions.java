@@ -571,7 +571,8 @@ public final class ConflictActions {
 	 * steht so im Modell der Einheit, auf der die Aktion wirkt. Abgeleitet aus dem Modell, nichts davon ist gespeichert.
 	 * Nur für Feldkonflikte von Event, Vorstellung und Buchung; sonst und bei einer Gruppe ohne Felder {@code false}.
 	 * Zahlungen ({@link BookingPayments#carries}) vergleicht sie nur mit derselben Buchung; dort ist auch "keine Zahlung" ein
-	 * Wert.
+	 * Wert. Eine eigene Zahlung ohne Betrag gilt auch mit dem früheren Preis als Betrag als übernommen, wenn dieser wieder
+	 * gilt: So hat sie das Übernehmen geschrieben, wenn der eigene Preis erst nach ihr übernommen wurde.
 	 */
 	public boolean isAdopted(OpenConflict conflict, String group) {
 		ConflictNote note = conflict.note();
@@ -595,7 +596,8 @@ public final class ConflictActions {
 		if (payments) {
 			String bookingId = ConflictInput.bookingIdOf(payload);
 			return bookingId != null && bookingId.equals(bookingIdOf(conflict))
-					&& BookingPayments.carries(payload, group, valueToTake(conflict, field));
+					&& (BookingPayments.carries(payload, group, valueToTake(conflict, field))
+							|| BookingPayments.carries(payload, group, withFormerPrice(conflict, field.mine())));
 		}
 		if (PLACE_GROUP.equals(group) && isUnassigned(field.mine())) {
 			// "ohne Platz" ist übernommen, sobald die Buchung ohne Platz steht; der alte Sitz im eigenen Wert zählt dann nicht
@@ -629,6 +631,12 @@ public final class ConflictActions {
 		Integer former = formerPrice(conflict);
 		return former == null || former == booking.getEffectivePrice() ? field.mine()
 				: BookingPayments.withAmounts(field.mine(), former);
+	}
+
+	/** Der eigene Ausschnitt, jede Zahlung ohne Betrag mit dem früheren Preis ({@link #formerPrice}), wenn er bekannt ist. */
+	private ObjectNode withFormerPrice(OpenConflict conflict, ObjectNode mine) {
+		Integer former = BookingPayments.hasAmountless(mine) ? formerPrice(conflict) : null;
+		return former == null ? mine : BookingPayments.withAmounts(mine, former);
 	}
 
 	/**

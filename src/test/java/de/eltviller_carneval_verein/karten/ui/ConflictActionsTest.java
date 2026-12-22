@@ -2100,6 +2100,90 @@ class ConflictActionsTest {
 		assertFalse(b.actions().isAdopted(row.conflict(), "payment:v1"));
 	}
 
+	/**
+	 * Beide ändern den Preis der Buchung: "a" auf 18 €, "b" auf 12 € und die Art auf Bar, wie v1.1 ohne v1 einen Betrag zu
+	 * geben. Bei "a" hält v1 ihre 15 € fest.
+	 */
+	private Row priceAndPaymentDisputed() {
+		bothKnowAmountlessPayment(1500);
+		a.seat(0).setPrice(1800);
+		Payments.keepAmountlessAtPrice(a.seat(0), 1500);
+		a.saveEvent();
+		b.seat(0).setPrice(1200);
+		b.seat(0).setPayments(List.of(payment("v1", PaymentStatus.CASH, null)));
+		b.saveEvent();
+		settle();
+		assertEquals(1800, b.seat(0).getEffectivePrice());
+		assertEquals(List.of(payment("v1", PaymentStatus.CARD, 1500)), b.seat(0).getPayments());
+		Row row = b.onlyRow();
+		assertEquals(Set.of("price", "payment:v1"), Set.copyOf(groupsOf(row)));
+		return row;
+	}
+
+	/** Erst die Zahlung, dann der Preis: Die Zahlung trägt dann 12 € als Betrag, und das ist auch beim Preis 12 € der eigene Wert. */
+	@Test
+	void amountlessPaymentStaysAdoptedWhenThePriceFollows() {
+		Row row = priceAndPaymentDisputed();
+
+		b.actions().takeMyValue(row, "payment:v1");
+
+		assertEquals(List.of(payment("v1", PaymentStatus.CASH, 1200)), b.seat(0).getPayments());
+		assertTrue(b.actions().isAdopted(row.conflict(), "payment:v1"));
+		assertFalse(b.actions().isAdopted(row.conflict(), "price"));
+
+		b.actions().takeMyValue(b.onlyRow(), "price");
+
+		assertEquals(1200, b.seat(0).getEffectivePrice());
+		assertEquals(List.of(payment("v1", PaymentStatus.CASH, 1200)), b.seat(0).getPayments());
+		assertTrue(b.actions().isAdopted(row.conflict(), "payment:v1"));
+		assertEquals(List.of(), b.sync.openConflicts(), "beide Werte sind übernommen");
+	}
+
+	/** Erst der Preis, dann die Zahlung: Die Zahlung des anderen Rechners gilt nicht als übernommen, nur weil der Preis stimmt. */
+	@Test
+	void paymentOfTheOtherSideIsNotAdoptedWithThePrice() {
+		Row row = priceAndPaymentDisputed();
+
+		b.actions().takeMyValue(row, "price");
+
+		assertEquals(1200, b.seat(0).getEffectivePrice());
+		assertEquals(PaymentStatus.CARD, b.seat(0).getPayments().get(0).getMethod());
+		assertFalse(b.actions().isAdopted(row.conflict(), "payment:v1"));
+
+		b.actions().takeMyValue(b.onlyRow(), "payment:v1");
+
+		assertEquals(PaymentStatus.CASH, b.seat(0).getPayments().get(0).getMethod());
+		assertEquals(1200, b.seat(0).getPaidCents());
+		assertEquals(List.of(), b.sync.openConflicts());
+	}
+
+	/** Der übernommene Preis gibt der Zahlung ohne Betrag den bisherigen; scheitert das Speichern, hat sie wieder keinen. */
+	@Test
+	void failedTakeOfThePriceLeavesTheAmountlessPayment() {
+		bothKnowAmountlessPayment(1500);
+		// wie v1.1: Der geänderte Preis gibt v1 keinen Betrag
+		a.seat(0).setPrice(1800);
+		a.saveEvent();
+		b.seat(0).setPrice(1200);
+		b.saveEvent();
+		settle();
+		Row row = b.onlyRow();
+		assertEquals(List.of("price"), groupsOf(row));
+		assertEquals(List.of(payment("v1", PaymentStatus.CARD, null)), b.seat(0).getPayments());
+		ObjectNode before = b.repository.payloadOf(b.seatUnit(0));
+		List<Integer> paidWhileSaving = new ArrayList<>();
+
+		assertThrows(IllegalStateException.class, () -> b.actions(saved -> {
+			paidWhileSaving.add(b.seat(0).getPayments().get(0).getAmount());
+			return false;
+		}, hall -> true).takeMyValue(row, "price"));
+
+		assertEquals(List.of(1800), paidWhileSaving, "beim Speichern trug die Zahlung den bisherigen Preis");
+		assertEquals(before, b.repository.payloadOf(b.seatUnit(0)));
+		assertEquals(List.of(payment("v1", PaymentStatus.CARD, null)), b.seat(0).getPayments());
+		assertEquals(1, b.sync.openConflicts().size());
+	}
+
 	// <-- Eine Zahlung ohne Betrag
 
 	// <-- Zahlungen

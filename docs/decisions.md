@@ -906,8 +906,10 @@ would conflict over the whole list. A unit below the event is merged by the exis
   revive a head; a living head that keeps or gains the feature stands before the registers, a head that loses it after
   the deletions of the registers. Since KARV-199 that last case no longer occurs: such a save also sets `payments`, so
   the head still carries a feature and is written first. A break-off then leaves at most a head with the feature and no
-  register, a second amount in the old fields, or a head that keeps the feature; 1.1 never opens an event with emptied
-  old fields. Why not stay open for 1.1: payments without a register would fall into the register of the presentation,
+  register, a second amount in the old fields, or a head without `cashRegisters` while registers are still alive. The
+  last one is harmless: `payments` on the same head still locks the event for 1.1, and the next save sets
+  `cashRegisters` again as long as a register lives. So 1.1 never opens an event with emptied old fields. Why not stay
+  open for 1.1: payments without a register would fall into the register of the presentation,
   there is no rule "old field wins" for a shared register, and 1.1 would show stale amounts.
 - **"Registers not yet reconciled".** On a workstation right after the update the head carries the feature but the
   registers have not arrived (1.1 skipped their list entries). If a shared folder is connected, no full sync has

@@ -141,13 +141,18 @@ public final class Payments {
 
 	/**
 	 * Die Reihenfolge, in der Buchungen gemeinsame Zahlungen bekommen: zuerst die mit Sitz nach
-	 * {@link Booking#PLACE_ORDER}, bei gleichem Platz (etwa an mehreren Abenden) nach Kennung, danach die ohne Sitz nach
-	 * Kennung. Sie hängt an der Kennung, und die kann sich ändern ({@link Booking#clearLeftovers()}): Wer die Verteilung
-	 * erst zeigt und dann anwendet, sortiert einmal und behält diese Reihenfolge.
+	 * {@link Booking#PLACE_ORDER}, bei gleichem Platz (etwa an mehreren Abenden) nach Kennung, danach die ohne Platz nach
+	 * Kennung; "ohne Platz" ist auch eine Buchung, die noch die Kennung ihres früheren Sitzes trägt ({@link BookingSync}).
+	 * Sie hängt an der Kennung, und die kann sich ändern ({@link Booking#clearLeftovers()}): Wer die Verteilung erst zeigt
+	 * und dann anwendet, sortiert einmal und behält diese Reihenfolge.
 	 */
-	public static final Comparator<Booking> DISTRIBUTION_ORDER = Comparator.comparing((Booking booking) -> booking.getSeatId() == null)
-			.thenComparing((a, b) -> a.getSeatId() != null && b.getSeatId() != null ? Booking.PLACE_ORDER.compare(a, b) : 0)
+	public static final Comparator<Booking> DISTRIBUTION_ORDER = Comparator.comparing(Payments::withoutPlace)
+			.thenComparing((a, b) -> withoutPlace(a) || withoutPlace(b) ? 0 : Booking.PLACE_ORDER.compare(a, b))
 			.thenComparing(Booking::getId);
+
+	private static boolean withoutPlace(Booking booking) {
+		return booking.isUnassigned() || booking.getSeatId() == null;
+	}
 
 	/**
 	 * Verteilt die Zahlungen auf die Buchungen mit offenem Rest, in der Reihenfolge der Liste (siehe

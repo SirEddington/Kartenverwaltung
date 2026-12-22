@@ -301,7 +301,7 @@ class PaymentEditTest {
 		seatless.setUnassigned(true);
 		PaymentEdit edit = edit(List.of(seatless, seat(3, 1500)));
 		enter(edit, PaymentStatus.CASH, "30");
-		assertEquals("Ohne Platz (bisher A1-2) Bar 15,00 · A1-3 Bar 15,00", edit.preview(Booking::getEffectivePrice));
+		assertEquals("A1-3 Bar 15,00 · Ohne Platz (bisher A1-2) Bar 15,00", edit.preview(Booking::getEffectivePrice));
 	}
 
 	@Test

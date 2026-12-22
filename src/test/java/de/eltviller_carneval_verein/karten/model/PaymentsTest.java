@@ -8,6 +8,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.time.LocalDate;
+import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
@@ -245,6 +246,52 @@ class PaymentsTest {
 		Booking late = seat("B", 1, 1);
 		Booking early = seat("A", 1, 1);
 		assertEquals(List.of(early, late, seatless), Stream.of(seatless, late, early).sorted(Payments.DISTRIBUTION_ORDER).toList());
+	}
+
+	/** "Ohne Platz" behält die Sitzkennung und den bisherigen Platz, wenn die Bestuhlung oder der Sitz weg ist (BookingSync). */
+	@Test
+	void distributionOrderPutsUnassignedWithSeatIdLast() {
+		Booking unassigned = seat("A", 1, 1);
+		unassigned.setUnassigned(true);
+		unassigned.setId("b");
+		Booking seatless = presentation.addBooking();
+		seatless.setLastName("Ohne");
+		seatless.setId("a");
+		Booking late = seat("B", 1, 2);
+		Booking early = seat("A", 1, 2);
+		assertEquals(List.of(early, late, seatless, unassigned),
+				Stream.of(unassigned, seatless, late, early).sorted(Payments.DISTRIBUTION_ORDER).toList());
+	}
+
+	/** Jedes Paar und jedes Tripel: Vorzeichen umgekehrt, gleich nur mit sich selbst, übertragbar. */
+	@Test
+	void distributionOrderIsTotal() {
+		List<Booking> bookings = new ArrayList<>();
+		for (String row : List.of("A", "B")) {
+			for (boolean unassigned : new boolean[] { false, true }) {
+				for (boolean seatId : new boolean[] { false, true }) {
+					Booking booking = seat(row, 1, 1);
+					booking.setUnassigned(unassigned);
+					if (!seatId) {
+						booking.setSeatId(null);
+					}
+					booking.setId("k" + (9 - bookings.size()));
+					bookings.add(booking);
+				}
+			}
+		}
+		for (Booking x : bookings) {
+			for (Booking y : bookings) {
+				int xy = Integer.signum(Payments.DISTRIBUTION_ORDER.compare(x, y));
+				assertEquals(-xy, Integer.signum(Payments.DISTRIBUTION_ORDER.compare(y, x)));
+				assertEquals(x == y, xy == 0);
+				for (Booking z : bookings) {
+					if (xy < 0 && Payments.DISTRIBUTION_ORDER.compare(y, z) < 0) {
+						assertTrue(Payments.DISTRIBUTION_ORDER.compare(x, z) < 0);
+					}
+				}
+			}
+		}
 	}
 
 	/** Die Reihenfolge steht beim Aufrufer fest: Sie darf sich zwischen Vorschau und Übernehmen nicht ändern. */

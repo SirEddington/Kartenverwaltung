@@ -14,6 +14,8 @@ import org.junit.jupiter.api.Test;
 import de.eltviller_carneval_verein.karten.model.Booking;
 import de.eltviller_carneval_verein.karten.model.Event;
 import de.eltviller_carneval_verein.karten.model.Hall;
+import de.eltviller_carneval_verein.karten.model.Payment;
+import de.eltviller_carneval_verein.karten.model.PaymentStatus;
 import de.eltviller_carneval_verein.karten.model.Presentation;
 import de.eltviller_carneval_verein.karten.model.SeatingPlan;
 import de.eltviller_carneval_verein.karten.model.Syncs;
@@ -176,6 +178,39 @@ class LiveValidatorTest {
 		change(event, () -> event.setDescription("noch ein anderes"));
 
 		assertEquals(List.of("SEA-001"), shown, "Die bestehende Meldung wird nicht wiederholt");
+	}
+
+	/** Zwei gleiche Zahlungen ohne Datum geben zweimal dieselbe Meldung: Auch die Behebung der einen ist eine Änderung. */
+	@Test
+	void fixingOneOfTwoEqualIssuesIsShown() {
+		Event event = validEvent();
+		Booking booking = firstSeat(event);
+		booking.setLastName("Muster");
+		booking.setReservationDate(LocalDate.of(2026, 12, 1));
+		tracker.track(event);
+		Payment second = new Payment("p2", PaymentStatus.CASH, 500, null);
+		change(event, () -> booking.setPayments(List.of(new Payment("p1", PaymentStatus.CASH, 500, null), second)));
+
+		change(event, () -> booking.setPayments(List.of(new Payment("p1", PaymentStatus.CASH, 500, LocalDate.of(2026, 12, 14)), second)));
+
+		assertEquals(List.of("SEA-016,SEA-016", "SEA-016"), shown);
+	}
+
+	/** Die Beanstandungen stehen in der Reihenfolge der Buchungen und Zahlungen; nur umgestellt sind es dieselben. */
+	@Test
+	void reorderedIssuesAreNotRepeated() {
+		Event event = validEvent();
+		Booking booking = firstSeat(event);
+		booking.setLastName("Muster");
+		booking.setReservationDate(LocalDate.of(2026, 12, 1));
+		Payment cash = new Payment("p1", PaymentStatus.CASH, 500, null);
+		Payment card = new Payment("p2", PaymentStatus.CARD, 500, null);
+		booking.setPayments(List.of(cash, card));
+		tracker.track(event);
+
+		change(event, () -> booking.setPayments(List.of(card, cash)));
+
+		assertTrue(shown.isEmpty(), () -> shown.toString());
 	}
 
 	@Test

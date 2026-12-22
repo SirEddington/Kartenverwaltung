@@ -308,7 +308,7 @@ class SeatBulkEditTest {
 		friday.setUnassigned(true);
 		SeatBulkEdit both = new SeatBulkEdit(List.of(friday, saturday));
 		enter(both, PaymentStatus.CASH, "35");
-		assertEquals("Freitag, Ohne Platz (bisher A1-3) Bar 20,00 · Samstag, A1-3 Bar 15,00", both.paymentPreview());
+		assertEquals("Samstag, A1-3 Bar 15,00 · Freitag, Ohne Platz (bisher A1-3) Bar 20,00", both.paymentPreview());
 
 		SeatBulkEdit onlySaturday = new SeatBulkEdit(List.of(saturday, bookings.booking(saturday.getParent(), "A", 1, 4)));
 		enter(onlySaturday, PaymentStatus.CASH, "30");
