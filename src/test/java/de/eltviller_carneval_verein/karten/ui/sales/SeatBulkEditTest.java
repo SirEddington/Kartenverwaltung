@@ -3,6 +3,7 @@ package de.eltviller_carneval_verein.karten.ui.sales;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.time.LocalDate;
@@ -13,8 +14,10 @@ import org.junit.jupiter.api.Test;
 
 import de.eltviller_carneval_verein.karten.model.Booking;
 import de.eltviller_carneval_verein.karten.model.Event;
+import de.eltviller_carneval_verein.karten.model.Payment;
 import de.eltviller_carneval_verein.karten.model.PaymentStatus;
 import de.eltviller_carneval_verein.karten.model.Presentation;
+import de.eltviller_carneval_verein.karten.util.PaymentState;
 
 class SeatBulkEditTest {
 
@@ -35,17 +38,14 @@ class SeatBulkEditTest {
 		Booking first = seat(1, "Meier", 1000);
 		Booking second = seat(2, "Schulz", 1000);
 
-		// das Datum steht an der Zahlung (KARV-199)
-		first.setPaymentStatus(PaymentStatus.CASH);
-		second.setPaymentStatus(PaymentStatus.CASH);
-		first.setPaymentDate(LocalDate.of(2026, 10, 2));
-		second.setPaymentDate(LocalDate.of(2026, 10, 2));
-		assertEquals(Optional.of(LocalDate.of(2026, 10, 2)), new SeatBulkEdit(List.of(first, second)).paymentDate().common());
+		first.setCollectionDate(LocalDate.of(2026, 10, 2));
+		second.setCollectionDate(LocalDate.of(2026, 10, 2));
+		assertEquals(Optional.of(LocalDate.of(2026, 10, 2)), new SeatBulkEdit(List.of(first, second)).collectionDate().common());
 
-		second.setPaymentDate(LocalDate.of(2026, 10, 3));
+		second.setCollectionDate(LocalDate.of(2026, 10, 3));
 		SeatBulkEdit differing = new SeatBulkEdit(List.of(first, second));
-		assertEquals(Optional.empty(), differing.paymentDate().common());
-		assertFalse(differing.paymentDate().allEmpty());
+		assertEquals(Optional.empty(), differing.collectionDate().common());
+		assertFalse(differing.collectionDate().allEmpty());
 
 		SeatBulkEdit none = new SeatBulkEdit(List.of(seat(3, "A", 0), seat(4, "B", 0)));
 		assertEquals(Optional.empty(), none.reservationDate().common());
@@ -99,86 +99,156 @@ class SeatBulkEditTest {
 		assertFalse(untouched.hasChanges());
 	}
 
-	@Test
-	void aPaymentStampsTodayOnlyWhereTheSeatWasNotPaidBefore() {
-		Booking open = seat(1, "Meier", 1000);
-		Booking alreadyPaid = seat(2, "Schulz", 1000);
-		alreadyPaid.setPaymentStatus(PaymentStatus.CASH);
-		alreadyPaid.setPaymentDate(LocalDate.of(2026, 10, 3));
-		SeatBulkEdit edit = new SeatBulkEdit(List.of(open, alreadyPaid));
-
-		edit.paymentStatus().change(PaymentStatus.CASH);
-		edit.apply(TODAY);
-
-		assertEquals(TODAY, open.getPaymentDate());
-		assertEquals(LocalDate.of(2026, 10, 3), alreadyPaid.getPaymentDate());
-	}
-
-	@Test
-	void aDateTypedWithTheActionWinsOverToday() {
-		Booking booking = seat(1, "Meier", 1000);
-		SeatBulkEdit edit = new SeatBulkEdit(List.of(booking));
-
-		edit.paymentStatus().change(PaymentStatus.CARD);
-		edit.paymentDate().change(LocalDate.of(2026, 10, 1));
-		edit.apply(TODAY);
-
-		assertEquals(LocalDate.of(2026, 10, 1), booking.getPaymentDate());
-	}
-
 	private static final LocalDate TODAY = LocalDate.of(2026, 10, 20);
+	private static final LocalDate EARLIER = LocalDate.of(2026, 10, 3);
 
-	// --- gezahlter Betrag ---
+	// --- Zahlungen (KARV-199) ---
 
-	private Booking paidSeat(int number, int priceCents, int paidCents) {
-		Booking booking = seat(number, "Meier", priceCents);
-		booking.setPaymentStatus(PaymentStatus.CASH);
-		booking.setPaidAmount(paidCents);
-		return booking;
+	/** Die Zahlungen als "Art Betrag Datum". */
+	private static List<String> payments(Booking booking) {
+		return booking.getPayments().stream().map(p -> p.getMethod() + " " + p.getAmount() + " " + p.getDate()).toList();
+	}
+
+	private static void enter(SeatBulkEdit edit, PaymentStatus method, String amount) {
+		edit.addPayment(TODAY);
+		int index = edit.payments().rows().size() - 1;
+		edit.payments().setMethod(index, method);
+		edit.payments().setAmountText(index, amount);
+	}
+
+	private List<Booking> fourSeats() {
+		return List.of(seat(3, "Meier", 1500), seat(4, "Meier", 1500), seat(5, "Meier", 1500), seat(6, "Meier", 1500));
+	}
+
+	/** Abnahme 1: anlegen, ändern, entfernen, Erstattung. */
+	@Test
+	void singleSeatAddsChangesAndRemovesPayments() {
+		Booking booking = seat(1, "Meier", 1800);
+		SeatBulkEdit first = new SeatBulkEdit(List.of(booking));
+		enter(first, PaymentStatus.CARD, "15");
+		first.addPayment(TODAY);
+		assertEquals("Bezahlt", first.paymentState());
+		assertTrue(first.hasChanges());
+		first.apply(TODAY);
+		assertEquals(List.of("CARD 1500 2026-10-20", "CASH 300 2026-10-20"), payments(booking));
+
+		SeatBulkEdit second = new SeatBulkEdit(List.of(booking));
+		assertFalse(second.hasChanges());
+		second.payments().remove(1);
+		second.payments().setMethod(0, PaymentStatus.TRANSFER);
+		second.payments().setAmountText(0, "20");
+		second.payments().setDate(0, EARLIER);
+		assertEquals("2,00 € zu erstatten", second.paymentState());
+		enter(second, PaymentStatus.CASH, "-2");
+		assertEquals("Bezahlt", second.paymentState());
+		second.apply(TODAY);
+		assertEquals(List.of("TRANSFER 2000 2026-10-03", "CASH -200 2026-10-20"), payments(booking));
+		assertTrue(booking.isPaid());
 	}
 
 	@Test
-	void commonPaidAmountOnlyOverPaidSeats() {
-		assertEquals(Optional.of(2000), new SeatBulkEdit(List.of(paidSeat(1, 2000, 2000), paidSeat(2, 2500, 2000))).paidAmount().common());
-		assertEquals(Optional.empty(), new SeatBulkEdit(List.of(paidSeat(3, 2000, 2000), seat(4, "Schulz", 2000))).paidAmount().common());
+	void applyingTwiceAddsThePaymentsOnce() {
+		Booking booking = seat(1, "Meier", 1800);
+		SeatBulkEdit single = new SeatBulkEdit(List.of(booking));
+		single.addPayment(TODAY);
+		single.apply(TODAY);
+		single.apply(TODAY);
+		assertEquals(List.of("CASH 1800 2026-10-20"), payments(booking));
+
+		List<Booking> seats = fourSeats();
+		SeatBulkEdit bulk = new SeatBulkEdit(seats);
+		enter(bulk, PaymentStatus.CASH, "15");
+		bulk.apply(TODAY);
+		bulk.apply(TODAY);
+		assertEquals(1, seats.stream().filter(Booking::hasPayments).count());
+		assertFalse(new SeatBulkEdit(seats).hasChanges(), "der neu geöffnete Dialog beginnt leer");
 	}
 
 	@Test
-	void untouchedPaidAmountGivesEachNewlyPaidSeatItsOwnPrice() {
-		Booking cheap = seat(1, "Meier", 2000);
-		Booking dear = seat(2, "Schulz", 2500);
-		SeatBulkEdit edit = new SeatBulkEdit(List.of(cheap, dear));
+	void priceAndPaymentsOfOneStepGiveTheNumbersShownBefore() {
+		Booking amountless = seat(1, "Meier", 1500);
+		amountless.setPayments(List.of(new Payment(Payment.V1_ID, PaymentStatus.CASH, null, EARLIER)));
+		SeatBulkEdit edit = new SeatBulkEdit(List.of(amountless));
+		edit.price().change(1800);
+		assertEquals("Noch 3,00 € offen", edit.paymentState());
+		edit.payments().setMethod(0, PaymentStatus.CARD);
+		edit.addPayment(TODAY);
+		assertEquals("Bezahlt", edit.paymentState());
 
-		edit.paymentStatus().change(PaymentStatus.CASH);
 		edit.apply(TODAY);
 
-		assertEquals(Integer.valueOf(2000), cheap.getPaidAmount());
-		assertEquals(Integer.valueOf(2500), dear.getPaidAmount());
+		assertEquals(List.of("CARD 1500 2026-10-03", "CASH 300 2026-10-20"), payments(amountless), "der bisherige Preis bleibt als Betrag");
+		assertEquals("Bezahlt", PaymentState.text(amountless));
 	}
 
 	@Test
-	void typedPaidAmountAppliesOnlyToSeatsThatEndUpPaid() {
-		Booking paid = paidSeat(1, 2000, 1800);
-		Booking open = seat(2, "Schulz", 2000);
-		SeatBulkEdit edit = new SeatBulkEdit(List.of(paid, open));
-
-		edit.paidAmount().change(2200);
-		edit.apply(TODAY);
-
-		assertEquals(Integer.valueOf(2200), paid.getPaidAmount());
-		assertNull(open.getPaidAmount());
+	void theStateFollowsTheNameTypedInTheDialog() {
+		SeatBulkEdit edit = new SeatBulkEdit(List.of(seat(1, null, 1500)));
+		assertEquals("Frei", edit.paymentState());
+		edit.lastName().change("Meier");
+		assertEquals("Reserviert", edit.paymentState());
+		edit.price().change(0);
+		assertEquals("Freikarte", edit.paymentState());
 	}
 
 	@Test
-	void typedPaidAmountWithPaymentWins() {
-		Booking booking = seat(1, "Meier", 2000);
-		SeatBulkEdit edit = new SeatBulkEdit(List.of(booking));
+	void severalSeatsShareThePaymentsAtThePriceOfTheSameStep() {
+		List<Booking> seats = fourSeats();
+		seats.get(0).setPayments(List.of(new Payment(Payment.V1_ID, PaymentStatus.CARD, null, EARLIER)));
+		SeatBulkEdit edit = new SeatBulkEdit(seats);
+		assertEquals("bezahlt 15,00 € von 60,00 €", edit.paymentHeader());
+		edit.price().change(2000);
+		assertEquals("bezahlt 15,00 € von 80,00 €", edit.paymentHeader());
+		edit.addPayment(TODAY);
+		assertEquals(6500, edit.payments().rows().get(0).amount());
+		edit.payments().setAmountText(0, "30");
+		assertEquals("1-3 Bar 5,00 · 1-4 Bar 20,00 · 1-5 Bar 5,00", edit.paymentPreview());
+		assertEquals(Optional.empty(), edit.paymentError());
 
-		edit.paymentStatus().change(PaymentStatus.CASH);
-		edit.paidAmount().change(1500);
 		edit.apply(TODAY);
 
-		assertEquals(Integer.valueOf(1500), booking.getPaidAmount());
+		assertEquals(List.of("CARD 1500 2026-10-03", "CASH 500 2026-10-20"), payments(seats.get(0)));
+		assertEquals(List.of("CASH 2000 2026-10-20"), payments(seats.get(1)));
+		assertEquals(List.of("CASH 500 2026-10-20"), payments(seats.get(2)));
+		assertEquals(List.of(), payments(seats.get(3)));
+		assertEquals("bezahlt 45,00 € von 80,00 €", new SeatBulkEdit(seats).paymentHeader());
+	}
+
+	@Test
+	void rejectedPaymentsChangeNothingAtAll() {
+		List<Booking> seats = fourSeats();
+		SeatBulkEdit tooMuch = new SeatBulkEdit(seats);
+		tooMuch.lastName().change("Schulz");
+		tooMuch.price().change(1000);
+		enter(tooMuch, PaymentStatus.CASH, "40,01");
+		assertEquals(Optional.of("Es sind nur 40,00 € offen."), tooMuch.paymentError());
+		assertThrows(IllegalStateException.class, () -> tooMuch.apply(TODAY));
+
+		SeatBulkEdit unreadable = new SeatBulkEdit(List.of(seats.get(0)));
+		unreadable.lastName().change("Schulz");
+		enter(unreadable, PaymentStatus.CASH, "15");
+		enter(unreadable, PaymentStatus.CASH, "abc");
+		assertThrows(IllegalStateException.class, () -> unreadable.apply(TODAY));
+
+		for (Booking seat : seats) {
+			assertEquals("Meier", seat.getLastName());
+			assertEquals(1500, seat.getEffectivePrice());
+			assertEquals(List.of(), payments(seat));
+		}
+	}
+
+	/** Die Rückfrage zum gelöschten Namen nennt auch Zahlungen, die erst dieser Dialog einträgt. */
+	@Test
+	void nameRemovalShowsThePaymentsOfTheDialog() {
+		List<Booking> seats = fourSeats();
+		SeatBulkEdit edit = new SeatBulkEdit(seats);
+		edit.lastName().change("");
+		assertTrue(edit.nameRemovalsLeavingData().isEmpty());
+		enter(edit, PaymentStatus.CASH, "20");
+
+		assertEquals(seats.subList(0, 2), List.copyOf(edit.nameRemovalsLeavingData().keySet()));
+		assertEquals(2000, edit.nameRemovalsLeavingData().values().stream().mapToInt(Booking::getPaidCents).sum());
+		assertTrue(seats.stream().noneMatch(Booking::hasPayments), "nur gefragt, nichts übernommen");
 	}
 
 	@Test
@@ -234,11 +304,11 @@ class SeatBulkEditTest {
 		Booking second = seat(2, "Schulz", 1500);
 		SeatBulkEdit edit = new SeatBulkEdit(List.of(first, second));
 
-		edit.paymentStatus().change(PaymentStatus.CASH);
+		edit.collected().change(true);
 		edit.apply();
 
-		assertEquals(PaymentStatus.CASH, first.getPaymentStatus());
-		assertEquals(PaymentStatus.CASH, second.getPaymentStatus());
+		assertTrue(first.isCollected());
+		assertTrue(second.isCollected());
 		assertEquals("Meier", first.getLastName());
 		assertEquals("Schulz", second.getLastName());
 		assertEquals(1000, first.getEffectivePrice());
@@ -254,7 +324,7 @@ class SeatBulkEditTest {
 		SeatBulkEdit edit = new SeatBulkEdit(List.of(deviating, standard));
 
 		edit.lastName().change("Meier");
-		edit.paymentStatus().change(PaymentStatus.CASH);
+		enter(edit, PaymentStatus.CASH, "43");
 		edit.apply();
 
 		assertEquals(Integer.valueOf(1800), deviating.getPrice());
@@ -496,7 +566,7 @@ class SeatBulkEditTest {
 		withComment.setComment("Fensterplatz");
 		Booking nameOnly = seat(2, "Schulz", 1000);
 		Booking paid = seat(3, "Becker", 1000);
-		paid.setPaymentStatus(PaymentStatus.CASH);
+		paid.setPayments(List.of(new Payment("a", PaymentStatus.CASH, 1000, EARLIER)));
 		SeatBulkEdit edit = new SeatBulkEdit(List.of(withComment, nameOnly, paid));
 
 		edit.lastName().clear();

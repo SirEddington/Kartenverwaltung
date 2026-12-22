@@ -16,6 +16,11 @@ public final class MoneyFormat {
 		return String.format(Locale.GERMANY, "%,.2f €", cents / 100.0);
 	}
 
+	/** Der Betrag in Euro ohne Währung und Tausenderpunkte ("1234,50"), für Eingabefelder und dichte Aufzählungen. */
+	public static String formatAmount(long cents) {
+		return String.format(Locale.GERMANY, "%.2f", cents / 100.0);
+	}
+
 	/**
 	 * Euro in Cent, gerundet und auf den int-Bereich begrenzt, damit auch ein riesiger Betrag als zu hoch (SEA-003,
 	 * PRS-008) bzw. negativ gemeldet wird, statt überzulaufen.

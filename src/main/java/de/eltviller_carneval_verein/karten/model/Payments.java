@@ -144,8 +144,14 @@ public final class Payments {
 	 * offen {@code <= 0} bekommen nichts. Die Reihenfolge: zuerst Buchungen mit Sitz nach {@link Booking#PLACE_ORDER},
 	 * dann nach Kennung, danach die ohne Sitz nach Kennung. Jede Zahlung füllt die Reste der Reihe nach; reicht sie nicht,
 	 * setzt die nächste dort fort. Ändert nichts an den Buchungen.
+	 *
+	 * @throws IllegalArgumentException bei einem Betrag {@code <= 0}: Eine Erstattung lässt sich nicht verteilen, und sie
+	 *                                  senkte die eingetragene Summe, gegen die {@link Plan#exceedsOpen()} prüft
 	 */
 	public static Plan plan(List<Booking> bookings, List<Entry> entries, ToIntFunction<Booking> price) {
+		if (entries.stream().anyMatch(entry -> entry.amount() <= 0)) {
+			throw new IllegalArgumentException("Gemeinsam bezahlen geht nur mit Beträgen über 0.");
+		}
 		List<Booking> ordered = new ArrayList<>();
 		Map<Booking, Integer> rests = new IdentityHashMap<>();
 		long openCents = 0;

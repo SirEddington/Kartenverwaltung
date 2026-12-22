@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 
 import java.time.LocalDate;
+import java.util.List;
 
 import org.junit.jupiter.api.Test;
 
@@ -19,7 +20,6 @@ class SaleDatesTest {
 		SaleDates.change(booking, b -> b.setLastName("Müller"), TODAY);
 
 		assertEquals(TODAY, booking.getReservationDate());
-		assertNull(booking.getPaymentDate());
 		assertNull(booking.getCollectionDate());
 	}
 
@@ -53,32 +53,6 @@ class SaleDatesTest {
 	}
 
 	@Test
-	void zahlung_setzt_heute_und_zahlartwechsel_aendert_nichts() {
-		Booking booking = new Booking();
-
-		SaleDates.change(booking, b -> b.setPaymentStatus(PaymentStatus.CASH), TODAY);
-		assertEquals(TODAY, booking.getPaymentDate());
-
-		booking.setPaymentDate(EARLIER);
-		SaleDates.change(booking, b -> b.setPaymentStatus(PaymentStatus.CARD), TODAY);
-		assertEquals(EARLIER, booking.getPaymentDate());
-	}
-
-	@Test
-	void zahlung_zuruecknehmen_entfernt_das_datum_und_erneutes_setzen_setzt_heute() {
-		Booking booking = new Booking();
-		booking.setPaymentStatus(PaymentStatus.CASH);
-		booking.setPaymentDate(EARLIER);
-
-		// das Datum steht an der Zahlung und geht mit ihr (KARV-199, bisher blieb es stehen)
-		SaleDates.change(booking, b -> b.setPaymentStatus(PaymentStatus.NONE), TODAY);
-		assertNull(booking.getPaymentDate());
-
-		SaleDates.change(booking, b -> b.setPaymentStatus(PaymentStatus.TRANSFER), TODAY);
-		assertEquals(TODAY, booking.getPaymentDate());
-	}
-
-	@Test
 	void abholung_setzt_heute_und_zuruecknehmen_laesst_stehen() {
 		Booking booking = new Booking();
 
@@ -96,12 +70,11 @@ class SaleDatesTest {
 
 		SaleDates.change(booking, b -> {
 			b.setLastName("Müller");
-			b.setPaymentStatus(PaymentStatus.CASH);
+			b.setCollected(true);
 		}, TODAY);
 
 		assertEquals(TODAY, booking.getReservationDate());
-		assertEquals(TODAY, booking.getPaymentDate());
-		assertNull(booking.getCollectionDate());
+		assertEquals(TODAY, booking.getCollectionDate());
 	}
 
 	@Test
@@ -110,118 +83,64 @@ class SaleDatesTest {
 		LocalDate typed = LocalDate.of(2026, 10, 1);
 
 		SaleDates.change(booking, b -> {
-			b.setPaymentStatus(PaymentStatus.CASH);
-			b.setPaymentDate(typed);
+			b.setCollected(true);
+			b.setCollectionDate(typed);
 		}, TODAY);
 
-		assertEquals(typed, booking.getPaymentDate());
+		assertEquals(typed, booking.getCollectionDate());
 	}
 
-	/** Eine leere Buchung einer Vorstellung mit dem Standardpreis 20 €. */
-	private static Booking bookingAt2000() {
+	/** Eine leere Buchung einer Vorstellung mit dem Standardpreis 20 €, mit dieser Zahlung. */
+	private static Booking bookingAt2000(Payment payment) {
 		Presentation presentation = new Presentation();
 		presentation.changePrice(2000);
-		return presentation.addBooking();
+		Booking booking = presentation.addBooking();
+		booking.setPayments(List.of(payment));
+		return booking;
 	}
 
 	@Test
-	void bezahlen_setzt_den_geltenden_preis_als_betrag() {
-		Booking booking = bookingAt2000();
-
-		SaleDates.change(booking, b -> b.setPaymentStatus(PaymentStatus.CASH), TODAY);
-
-		assertEquals(Integer.valueOf(2000), booking.getPaidAmount());
-	}
-
-	@Test
-	void preis_und_zahlung_im_selben_schritt_setzt_den_neuen_preis() {
-		Booking priceFirst = bookingAt2000();
-		SaleDates.change(priceFirst, b -> {
-			b.setEffectivePrice(2500);
-			b.setPaymentStatus(PaymentStatus.CASH);
-		}, TODAY);
-		assertEquals(Integer.valueOf(2500), priceFirst.getPaidAmount());
-
-		Booking paymentFirst = bookingAt2000();
-		SaleDates.change(paymentFirst, b -> {
-			b.setPaymentStatus(PaymentStatus.CASH);
-			b.setEffectivePrice(2500);
-		}, TODAY);
-		assertEquals(Integer.valueOf(2500), paymentFirst.getPaidAmount());
-	}
-
-	@Test
-	void eigener_betrag_im_selben_schritt_gilt() {
-		Booking booking = bookingAt2000();
-
-		SaleDates.change(booking, b -> {
-			b.setPaymentStatus(PaymentStatus.CASH);
-			b.setPaidAmount(1000);
-		}, TODAY);
-
-		assertEquals(Integer.valueOf(1000), booking.getPaidAmount());
-	}
-
-	@Test
-	void zuruecknehmen_der_zahlung_leert_den_betrag() {
-		Booking booking = bookingAt2000();
-		booking.setPaymentStatus(PaymentStatus.CASH);
-		booking.setPaidAmount(2000);
-		booking.setPaymentDate(EARLIER);
-
-		SaleDates.change(booking, b -> b.setPaymentStatus(PaymentStatus.NONE), TODAY);
-
-		assertNull(booking.getPaidAmount());
-		assertNull(booking.getPaymentDate(), "das Datum geht mit der Zahlung (KARV-199, bisher blieb es stehen)");
-	}
-
-	@Test
-	void offene_buchung_traegt_keinen_betrag() {
-		Booking booking = bookingAt2000();
-
-		SaleDates.change(booking, b -> b.setPaidAmount(1000), TODAY);
-
-		assertNull(booking.getPaidAmount());
-	}
-
-	@Test
-	void zahlartwechsel_laesst_den_betrag_stehen() {
-		Booking booking = bookingAt2000();
-		booking.setPaymentStatus(PaymentStatus.CASH);
-		booking.setPaidAmount(1800);
-
-		SaleDates.change(booking, b -> b.setPaymentStatus(PaymentStatus.CARD), TODAY);
-
-		assertEquals(Integer.valueOf(1800), booking.getPaidAmount());
-	}
-
-	@Test
-	void preisaenderung_bei_bezahltem_altem_stand_haelt_den_bisherigen_preis_fest() {
-		Booking booking = bookingAt2000();
-		booking.setPaymentStatus(PaymentStatus.CASH);
+	void priceChangeGivesAmountlessPaymentOldPrice() {
+		Booking booking = bookingAt2000(new Payment(Payment.V1_ID, PaymentStatus.CASH, null, null));
 
 		SaleDates.change(booking, b -> b.setEffectivePrice(2500), TODAY);
 
-		assertEquals(Integer.valueOf(2000), booking.getPaidAmount());
-		assertEquals(2500, booking.getEffectivePrice());
+		assertEquals(List.of(new Payment(Payment.V1_ID, PaymentStatus.CASH, 2000, null)), booking.getPayments(), "nur der Betrag, kein Datum");
+		assertEquals(500, booking.getOpenCents());
 	}
 
 	@Test
-	void preisaenderung_haelt_nichts_fest_wenn_offen_schon_festgehalten_oder_gleich() {
-		Booking open = bookingAt2000();
-		SaleDates.change(open, b -> b.setEffectivePrice(2500), TODAY);
-		assertNull(open.getPaidAmount());
+	void priceChangeLeavesAmountedPayment() {
+		Payment payment = new Payment("a", PaymentStatus.CASH, 1800, EARLIER);
+		Booking booking = bookingAt2000(payment);
 
-		Booking held = bookingAt2000();
-		held.setPaymentStatus(PaymentStatus.CASH);
-		held.setPaidAmount(1800);
-		SaleDates.change(held, b -> b.setEffectivePrice(2500), TODAY);
-		assertEquals(Integer.valueOf(1800), held.getPaidAmount());
+		SaleDates.change(booking, b -> b.setEffectivePrice(2500), TODAY);
 
-		Booking same = bookingAt2000();
-		same.setPaymentStatus(PaymentStatus.CASH);
-		SaleDates.change(same, b -> b.setEffectivePrice(2000), TODAY);
-		assertNull(same.getPaidAmount());
+		assertEquals(List.of(payment), booking.getPayments());
+	}
+
+	@Test
+	void otherChangesLeaveAmountlessPayment() {
+		Payment payment = new Payment(Payment.V1_ID, PaymentStatus.CASH, null, null);
+		Booking booking = bookingAt2000(payment);
+
+		SaleDates.change(booking, b -> {
+			b.setLastName("Müller");
+			b.setEffectivePrice(2000);
+		}, TODAY);
+
+		assertEquals(List.of(payment), booking.getPayments(), "gleicher Preis: weiter ohne Betrag und Datum");
+	}
+
+	/** Betrag und Datum einer neuen Zahlung kommen von dem Weg, der sie anlegt, nicht mehr von SaleDates (KARV-199). */
+	@Test
+	void newPaymentGetsNeitherDateNorAmount() {
+		Payment payment = new Payment("a", PaymentStatus.CASH, 500, null);
+		Booking booking = new Booking();
+
+		SaleDates.change(booking, b -> b.setPayments(List.of(payment)), TODAY);
+
+		assertEquals(List.of(payment), booking.getPayments());
 	}
 
 	@Test

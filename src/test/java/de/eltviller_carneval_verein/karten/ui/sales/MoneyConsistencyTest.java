@@ -21,6 +21,7 @@ import de.eltviller_carneval_verein.karten.model.Presentation;
 import de.eltviller_carneval_verein.karten.ui.event.BookingTreeAccess;
 import de.eltviller_carneval_verein.karten.ui.sales.SelectionSummary.Line;
 import de.eltviller_carneval_verein.karten.util.BookingTotals;
+import de.eltviller_carneval_verein.karten.util.MoneyFormat;
 
 /**
  * Alle Rechner der App, die ohne Oberfläche erreichbar sind, zeigen für dieselben Buchungen dieselben Beträge:
@@ -210,6 +211,14 @@ class MoneyConsistencyTest {
 		List<Booking> reserved = where(Booking::isReserved);
 		assertEquals(EXPECTED, selectionTotal(reserved), "Kundenfenster, alle reservierten = erwartet");
 		assertEquals(EXPECTED, bulkEditTotal(reserved), "Sitz-Dialog, alle reservierten = erwartet");
+
+		// "bezahlt X von Y" im Sitz-Dialog (KARV-199): X zählt jede Zahlung, auch die Teilzahlung von Graf
+		graf.setPayments(List.of(new Payment(null, PaymentStatus.CASH, 1000, null)));
+		BookingTotals totals = BookingTotals.of(all());
+		assertEquals(REVENUE + 1000, totals.revenueCents(), "Einnahmen mit der Teilzahlung");
+		assertEquals("bezahlt " + MoneyFormat.formatCents(totals.revenueCents()) + " von " + MoneyFormat.formatCents(totals.potentialCents()),
+				new SeatBulkEdit(all()).paymentHeader(), "Sitz-Dialog: gezahlt = Einnahmen, Summe der Preise = potenziell");
+		assertEquals(POTENTIAL, bulkEditTotal(all()), "\"Gesamt\" bleibt die Summe der Preise");
 	}
 
 	@Test

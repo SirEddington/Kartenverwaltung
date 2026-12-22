@@ -208,6 +208,16 @@ class PaymentsTest {
 		}
 	}
 
+	/** Ein negativer Betrag senkte sonst die eingetragene Summe unter die offene und ließe zu viel durch. */
+	@Test
+	void planRejectsZeroAndNegativeEntries() {
+		List<Booking> seats = fourSeats();
+		for (int amount : new int[] { 0, -500 }) {
+			assertThrows(IllegalArgumentException.class, () -> Payments.plan(seats,
+					List.of(entry(PaymentStatus.CASH, 6500), entry(PaymentStatus.CARD, amount)), Booking::getEffectivePrice));
+		}
+	}
+
 	@Test
 	void planSkipsPaidAndRefundDue() {
 		Booking paid = seat("A", 1, 1);

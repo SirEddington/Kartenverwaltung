@@ -6,20 +6,25 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.function.BooleanSupplier;
+import java.util.function.Consumer;
+import java.util.function.IntConsumer;
+import java.util.stream.Stream;
 
 import de.eltviller_carneval_verein.karten.model.Booking;
 import de.eltviller_carneval_verein.karten.model.BookingCancellation;
 import de.eltviller_carneval_verein.karten.model.PaymentStatus;
-import de.eltviller_carneval_verein.karten.model.SaleDates;
 import de.eltviller_carneval_verein.karten.ui.EditingUnits;
+import de.eltviller_carneval_verein.karten.ui.StatusMessage;
 import de.eltviller_carneval_verein.karten.ui.input.DateTimeInput;
 import de.eltviller_carneval_verein.karten.ui.input.InputFeedback;
 import de.eltviller_carneval_verein.karten.ui.input.InputIssue;
 import de.eltviller_carneval_verein.karten.ui.input.SpinnerInput;
 import de.eltviller_carneval_verein.karten.util.MoneyFormat;
 import de.eltviller_carneval_verein.karten.validation.EntityLabels;
+import de.eltviller_carneval_verein.karten.validation.Severity;
 import de.eltviller_carneval_verein.karten.validation.ValidationIssue;
 import javafx.beans.InvalidationListener;
+import javafx.beans.binding.Bindings;
 import javafx.beans.value.ObservableValue;
 import javafx.geometry.Pos;
 import javafx.scene.Node;
@@ -32,6 +37,8 @@ import javafx.scene.control.TextField;
 import javafx.scene.control.Tooltip;
 import javafx.scene.layout.GridPane;
 import javafx.scene.layout.HBox;
+import javafx.scene.layout.Priority;
+import javafx.scene.layout.Region;
 import javafx.scene.layout.VBox;
 import javafx.scene.shape.SVGPath;
 import javafx.scene.shape.StrokeLineCap;
@@ -47,11 +54,18 @@ import javafx.util.StringConverter;
  * Tooltip mit jedem Platz), die Felder zeigen den gemeinsamen Wert oder "verschieden", und nur geänderte Felder gelten
  * für alle (siehe {@link SeatBulkEdit}). Der Preis ist der effektive Preis; der Rollstuhlplatz gehört zur Bestuhlung
  * und steht nur als Hinweis da. Ohne Bearbeitungsmodus sind die Felder gesperrt und der Dialog hat nur "Schließen".
+ *
+ * <p>
+ * Die Zahlungen stehen in einer Tabelle ({@link PaymentEdit}, KARV-199): bei einer Buchung ihre Zahlungen mit dem Stand,
+ * bei mehreren nur neue, die auf die Sitze verteilt werden. Ist ein Betrag abgelehnt, übernimmt "Anwenden" nichts.
  */
 public final class SeatDetailPopup {
 
 	private static final String MIXED = "verschieden";
+	private static final double SUMMARY_MAX_WIDTH = 340;
 	private static final double SUMMARY_MAX_HEIGHT = 90;
+	/** Breite von Datum, Art und Betrag in der Tabelle der Zahlungen (Zeilen und Überschrift). */
+	private static final double[] PAYMENT_WIDTHS = { 95, 125, 85 };
 
 	private final SeatBulkEdit edit;
 	private final boolean editMode;
@@ -61,6 +75,12 @@ public final class SeatDetailPopup {
 	/** Je Datumsfeld: löst einen nicht lesbaren Text auf (siehe {@link #dateField}); läuft vor "Anwenden" bzw. "Speichern". */
 	private final List<Runnable> dateResolvers = new ArrayList<>();
 	private Label totalValue;
+	/** Die Zeilen der Zahlungen, in derselben Reihenfolge wie {@link PaymentEdit#rows()}. */
+	private final VBox paymentLines = new VBox(4);
+	/** Bei einer Buchung der Stand, bei mehreren "bezahlt X von Y". */
+	private final Label paymentState = new Label();
+	/** Bei mehreren Buchungen die Verteilung der neuen Zahlungen oder warum sie sich nicht anwenden lassen. */
+	private final Label paymentPreview = new Label();
 
 	/**
 	 * @param bookings  die Buchungen, die der Dialog zeigt und ändert (mindestens eine)
@@ -118,33 +138,25 @@ public final class SeatDetailPopup {
 		List<Booking> seats = edit.bookings();
 		TextField lastNameField = textField(edit.lastName(), "Nachname");
 		DateInput reservedOn = dateField(edit.reservationDate(), "Reservierungsdatum");
-		ComboBox<PaymentStatus> paymentBox = paymentCombo();
-		DateInput paidOn = dateField(edit.paymentDate(), "Bezahldatum");
 		CheckBox collectedBox = checkBox("Abgeholt", edit.collected());
 		DateInput collectedOn = dateField(edit.collectionDate(), "Abholdatum");
 		// Wird eine Aktion im Dialog gesetzt, zeigt ihr Datum gleich den heutigen Tag (wie es "Anwenden" einträgt)
 		prefillOnAction(reservedOn, seats.stream().noneMatch(Booking::isReserved), () -> !lastNameField.getText().isBlank(), lastNameField.textProperty());
-		prefillOnAction(paidOn, seats.stream().noneMatch(Booking::isPaid), () -> paymentBox.getValue() != null && paymentBox.getValue().isPaid(),
-				paymentBox.valueProperty());
 		prefillOnAction(collectedOn, seats.stream().noneMatch(Booking::isCollected), () -> collectedBox.isSelected() && !collectedBox.isIndeterminate(),
 				collectedBox.selectedProperty());
 
 		grid.addRow(row++, new Label("Nachname:"), lastNameField);
 		grid.addRow(row++, new Label("Vorname:"), textField(edit.firstName(), "Vorname"));
 		grid.addRow(row++, new Label("Reserviert am:"), reservedOn.box());
-		grid.addRow(row++, new Label("Zahlung:"), paymentBox);
-		grid.addRow(row++, new Label("Bezahlt am:"), paidOn.box());
-		Spinner<Double> priceSpinner = amountSpinner(edit.price(), "Preis");
-		priceSpinner.setDisable(!editMode);
-		grid.addRow(row++, new Label("Preis (€):"), priceSpinner);
-		grid.addRow(row++, new Label("Bezahlt (€):"), paidAmountSpinner(paymentBox, priceSpinner));
+		grid.addRow(row++, new Label("Preis (€):"), priceSpinner());
 
-		if (edit.bookings().size() > 1) {
-			totalValue = new Label();
-			totalValue.setStyle("-fx-font-weight: bold;");
-			refreshTotal();
+		if (seats.size() > 1) {
+			totalValue = boldLabel("");
 			grid.addRow(row++, new Label("Gesamt:"), totalValue);
 		}
+		grid.add(paymentBlock(), 0, row++, 2, 1);
+		lastNameField.textProperty().addListener((obs, oldVal, newVal) -> refreshAmounts()); // der Stand nennt "Reserviert"
+		refreshAmounts();
 
 		HBox checkboxRow = new HBox(12, collectedBox);
 		checkboxRow.setAlignment(Pos.CENTER_LEFT);
@@ -168,7 +180,7 @@ public final class SeatDetailPopup {
 		}
 		Label summary = new Label(SeatListSummary.headline(bookings));
 		summary.setWrapText(true);
-		summary.setMaxWidth(340);
+		summary.setMaxWidth(SUMMARY_MAX_WIDTH);
 		summary.setMaxHeight(SUMMARY_MAX_HEIGHT); // Bei der ganzen Halle wäre der Text höher als der Dialog: abgeschnitten mit "…"
 		Tooltip.install(summary, new Tooltip(SeatListSummary.tooltip(bookings)));
 		return new VBox(2, boldLabel(bookings.size() + " Sitze"), summary);
@@ -190,11 +202,9 @@ public final class SeatDetailPopup {
 	}
 
 	/**
-	 * Datumsfeld einer Aktion (Reservierung, Bezahlung, Abholung) mit Knopf "×" zum Löschen. Der Text ist streng im Format
-	 * {@code dd.MM.yyyy}. Ein leeres Feld bei vorhandenem gemeinsamem Datum löscht es; bei "verschieden" heißt leer
-	 * "nicht geändert", gelöscht wird dort nur mit "×". Ein nicht lesbarer Text meldet {@code INP-002} (bei Fokusverlust und
-	 * vor "Anwenden"): In einem Feld, in dem alle Buchungen noch kein Datum haben, gilt dann heute, sonst springt der Text
-	 * auf den bisherigen Stand zurück.
+	 * Datumsfeld einer Aktion (Reservierung, Abholung) mit Knopf "×" zum Löschen. Ein leeres Feld bei vorhandenem
+	 * gemeinsamem Datum löscht es; bei "verschieden" heißt leer "nicht geändert", gelöscht wird dort nur mit "×". Ein nicht
+	 * lesbarer Text wird wie in {@link DateText} aufgelöst.
 	 */
 	private DateInput dateField(SeatBulkEdit.Field<LocalDate> field, String name) {
 		TextField textField = new TextField(field.common().map(DateTimeInput::formatDate).orElse(""));
@@ -203,50 +213,92 @@ public final class SeatDetailPopup {
 		textField.setAlignment(Pos.CENTER_LEFT); // Text senkrecht mittig, waagerecht links
 		textField.setDisable(!editMode);
 		String initialText = textField.getText();
-		// Der Text, der zum Stand des Feldes gehört: Dahin springt ein nicht lesbarer Text zurück
-		String[] accepted = { textField.getText() };
-		List<Booking> bookings = edit.bookings();
-		String rowLabel = bookings.size() == 1 ? EntityLabels.booking(bookings.get(0)) : bookings.size() + " Sitzen";
-
-		textField.textProperty().addListener((obs, oldVal, newVal) -> {
-			if (newVal == null || newVal.isBlank()) {
-				if (field.common().isPresent()) {
-					field.clear();
-				} else {
-					field.change(null);
-				}
-				return; // Leer ist nur ein Zwischenstand beim Tippen: "accepted" bleibt das letzte lesbare Datum
-			}
-			Optional<LocalDate> date = DateTimeInput.parseDate(newVal);
-			if (date.isPresent()) {
-				field.change(date.get());
-				accepted[0] = newVal;
+		DateText date = new DateText(textField, name, field.allEmpty(), typed -> {
+			if (typed != null) {
+				field.change(typed);
+			} else if (field.common().isPresent()) {
+				field.clear();
+			} else {
+				field.change(null);
 			}
 		});
+		dateResolvers.add(date::resolve);
 
-		Runnable resolve = () -> {
+		Button clearButton = crossButton(textField, "Datum löschen");
+		clearButton.setOnAction(event -> {
+			textField.clear(); // zuerst: der Text-Listener meldet "leer" und darf das Löschen nicht wieder zurücknehmen
+			field.clear();
+			date.accepted = ""; // bewusst gelöscht: Dahin springt ein nicht lesbarer Text danach zurück
+			textField.setPromptText("tt.mm.jjjj");
+		});
+		HBox box = new HBox(4, textField, clearButton);
+		box.setAlignment(Pos.CENTER_LEFT);
+		return new DateInput(box, textField, initialText);
+	}
+
+	/**
+	 * Liest den Text eines Datumsfelds, streng im Format {@code dd.MM.yyyy}. Ein nicht lesbarer Text meldet {@code INP-002}
+	 * (bei Fokusverlust und vor "Anwenden"): Hatte das Feld noch nie ein Datum, gilt dann heute, sonst springt der Text auf
+	 * das letzte lesbare Datum zurück.
+	 */
+	private final class DateText {
+
+		private final TextField textField;
+		private final String name;
+		/** Beim Öffnen hatte keine der Buchungen bzw. Zahlungen im Feld ein Datum. */
+		private final boolean noDateYet;
+		/** Der Text, der zum Stand des Feldes gehört: Dahin springt ein nicht lesbarer Text zurück. */
+		private String accepted;
+
+		/** @param onDate bekommt jedes lesbare Datum und {@code null}, wenn das Feld leer ist */
+		DateText(TextField textField, String name, boolean noDateYet, Consumer<LocalDate> onDate) {
+			this.textField = textField;
+			this.name = name;
+			this.noDateYet = noDateYet;
+			accepted = textField.getText();
+			textField.textProperty().addListener((obs, oldVal, newVal) -> {
+				if (newVal == null || newVal.isBlank()) {
+					onDate.accept(null);
+					return; // Leer ist nur ein Zwischenstand beim Tippen: "accepted" bleibt das letzte lesbare Datum
+				}
+				DateTimeInput.parseDate(newVal).ifPresent(date -> {
+					onDate.accept(date);
+					accepted = newVal;
+				});
+			});
+			textField.focusedProperty().addListener((obs, wasFocused, isFocused) -> {
+				if (!isFocused) {
+					resolve();
+				}
+			});
+		}
+
+		void resolve() {
 			String text = textField.getText();
 			if (text == null || text.isBlank() || DateTimeInput.parseDate(text).isPresent()) {
 				return;
 			}
-			ValidationIssue issue = InputIssue.NOT_A_DATE.toIssue(InputFeedback.label(name, rowLabel), InputFeedback.displayText(text));
-			// Wie in den Tabellen: Hatte das Feld noch nie ein Datum (keine Buchung hat eins und es wurde auch keins gelesen),
+			ValidationIssue issue = InputIssue.NOT_A_DATE.toIssue(fieldLabel(name), InputFeedback.displayText(text));
+			// Wie in den Tabellen: Hatte das Feld noch nie ein Datum (beim Öffnen keins, und es wurde auch keins gelesen),
 			// gilt heute; sonst springt der Text auf das letzte lesbare Datum zurück ("" nach "×")
-			if (accepted[0].isEmpty() && field.allEmpty()) {
+			if (accepted.isEmpty() && noDateYet) {
 				InputFeedback.reportAfterChange(issue, textField);
 				textField.setText(DateTimeInput.formatDate(LocalDate.now()));
 			} else {
 				InputFeedback.report(issue, textField);
-				textField.setText(accepted[0]);
+				textField.setText(accepted);
 			}
-		};
-		dateResolvers.add(resolve);
-		textField.focusedProperty().addListener((obs, wasFocused, isFocused) -> {
-			if (!isFocused) {
-				resolve.run();
-			}
-		});
+		}
+	}
 
+	/** Bezeichnung eines Feldes in Meldungen: mit dem Platz, bei mehreren Buchungen mit der Anzahl ("Preis von 12 Sitzen"). */
+	private String fieldLabel(String name) {
+		List<Booking> bookings = edit.bookings();
+		return InputFeedback.label(name, bookings.size() == 1 ? EntityLabels.booking(bookings.get(0)) : bookings.size() + " Sitzen");
+	}
+
+	/** Ein Knopf mit Kreuz, so hoch wie das Eingabefeld daneben. */
+	private Button crossButton(TextField textField, String tooltip) {
 		// Das Kreuz ist gezeichnet, nicht als Zeichen "×" gesetzt: Das Zeichen sitzt in der Schrift tiefer als die Mitte
 		Button clearButton = new Button();
 		SVGPath cross = new SVGPath();
@@ -257,22 +309,14 @@ public final class SeatDetailPopup {
 		cross.strokeProperty().bind(clearButton.textFillProperty()); // Farbe wie der Text des Knopfes (auch wenn gesperrt)
 		clearButton.setGraphic(cross);
 		clearButton.getStyleClass().add("button-default");
-		clearButton.setTooltip(new Tooltip("Datum löschen"));
+		clearButton.setTooltip(new Tooltip(tooltip));
 		clearButton.setDisable(!editMode);
 		// Genauso hoch wie das Eingabefeld daneben (der Knopf wäre sonst mit seinem Innenabstand höher)
 		clearButton.setStyle("-fx-padding: 0 10px;");
 		clearButton.minHeightProperty().bind(textField.heightProperty());
 		clearButton.prefHeightProperty().bind(textField.heightProperty());
 		clearButton.maxHeightProperty().bind(textField.heightProperty());
-		clearButton.setOnAction(event -> {
-			textField.clear(); // zuerst: der Text-Listener meldet "leer" und darf das Löschen nicht wieder zurücknehmen
-			field.clear();
-			accepted[0] = ""; // bewusst gelöscht: Dahin springt ein nicht lesbarer Text danach zurück
-			textField.setPromptText("tt.mm.jjjj");
-		});
-		HBox box = new HBox(4, textField, clearButton);
-		box.setAlignment(Pos.CENTER_LEFT);
-		return new DateInput(box, textField, initialText);
+		return clearButton;
 	}
 
 	/** Ein Datumsfeld des Dialogs: die Zeile, das Textfeld und der Text beim Öffnen. */
@@ -281,7 +325,7 @@ public final class SeatDetailPopup {
 
 	/**
 	 * Zeigt im Datumsfeld gleich den heutigen Tag, sobald die zugehörige Aktion im Dialog gesetzt wird (Name eingetragen,
-	 * Zahlung gewählt, "Abgeholt" angehakt), und stellt den Text von vorhin wieder her, wenn sie zurückgenommen wird.
+	 * "Abgeholt" angehakt), und stellt den Text von vorhin wieder her, wenn sie zurückgenommen wird.
 	 * Das gilt nur, wenn keine der Buchungen die Aktion schon hat (sonst trägt "Anwenden" das Datum je Buchung ein) und
 	 * nur, solange der Nutzer das Datum nicht selbst geändert hat. Das Datum bleibt wie jedes Datum änderbar.
 	 */
@@ -305,75 +349,25 @@ public final class SeatDetailPopup {
 		});
 	}
 
-	private ComboBox<PaymentStatus> paymentCombo() {
-		SeatBulkEdit.Field<PaymentStatus> field = edit.paymentStatus();
-		ComboBox<PaymentStatus> combo = new ComboBox<>();
-		combo.getItems().setAll(PaymentStatus.values());
-		combo.setConverter(new StringConverter<PaymentStatus>() {
-			@Override
-			public String toString(PaymentStatus status) {
-				return status == null ? "" : status.getDisplayName();
-			}
-
-			@Override
-			public PaymentStatus fromString(String string) {
-				return null; // Bei fixer ComboBox-Auswahl nicht erforderlich
-			}
-		});
-		combo.setValue(field.common().orElse(null));
-		combo.setPromptText(field.common().isPresent() ? "" : MIXED);
-		combo.setDisable(!editMode);
-		combo.valueProperty().addListener((obs, oldVal, newVal) -> field.change(newVal));
-		return combo;
-	}
-
-	/**
-	 * Der gezahlte Betrag: aktiv nur, wenn der Zahlstatus im Dialog bezahlt ist (bei "verschieden", wenn eine der Buchungen
-	 * bezahlt ist). Wird erst im Dialog bezahlt, zeigt der Platzhalter den Preis, den "Anwenden" ohne Eingabe je Buchung
-	 * einträgt ({@link SaleDates}); geschrieben wird er nicht, sonst bekäme bei verschiedenen Preisen jede Buchung denselben.
-	 */
-	private Spinner<Double> paidAmountSpinner(ComboBox<PaymentStatus> paymentBox, Spinner<Double> priceSpinner) {
-		Spinner<Double> spinner = amountSpinner(edit.paidAmount(), "Bezahlt");
-		boolean nonePaid = edit.bookings().stream().noneMatch(Booking::isPaid);
-		Runnable update = () -> {
-			PaymentStatus status = paymentBox.getValue();
-			boolean paid = status != null ? status.isPaid() : !nonePaid;
-			spinner.setDisable(!editMode || !paid);
-			if (nonePaid) {
-				// nur bei bezahlt: Im gesperrten Feld läse sich der Preis als "schon bezahlt"
-				String priceText = priceSpinner.getEditor().getText();
-				String prompt = "";
-				if (paid) {
-					prompt = priceText == null || priceText.isBlank() ? "Preis" : priceText;
-				}
-				spinner.getEditor().setPromptText(prompt);
-			}
-		};
-		paymentBox.valueProperty().addListener((obs, oldVal, newVal) -> update.run());
-		priceSpinner.getEditor().textProperty().addListener((obs, oldVal, newVal) -> update.run());
-		update.run();
-		return spinner;
-	}
-
-	/** Ein Betragsfeld (Euro mit Komma) auf einem Feld in Cent; {@code name} nennt es in Meldungen. */
-	private Spinner<Double> amountSpinner(SeatBulkEdit.Field<Integer> field, String name) {
+	/** Das Preisfeld (Euro mit Komma). */
+	private Spinner<Double> priceSpinner() {
+		SeatBulkEdit.Field<Integer> field = edit.price();
 		PriceSpinnerValueFactory factory = new PriceSpinnerValueFactory(field.common().map(cents -> cents / 100.0).orElse(null));
 		Spinner<Double> spinner = new Spinner<>();
 		spinner.setValueFactory(factory);
 		spinner.setEditable(true);
-		// Nicht übernommene Eingaben (unlesbar): Meldung in der Fußzeile, Editor-Text zurück. Die Meldung nennt den Platz,
-		// bei mehreren die Anzahl ("Preis von 12 Sitzen")
-		List<Booking> bookings = edit.bookings();
-		factory.setFieldLabel(InputFeedback.label(name, bookings.size() == 1 ? EntityLabels.booking(bookings.get(0)) : bookings.size() + " Sitzen"));
+		spinner.setDisable(!editMode);
+		// Nicht übernommene Eingaben (unlesbar): Meldung in der Fußzeile, Editor-Text zurück
+		factory.setFieldLabel(fieldLabel("Preis"));
 		factory.setRejectionHandler(issue -> SpinnerInput.reject(spinner, issue));
 		spinner.setPrefWidth(115); // breit genug für "verschieden"
-		spinner.getEditor().setPromptText(field.common().isPresent() || field.allEmpty() ? "" : MIXED);
-		// Auf den Text hören (nicht auf den bestätigten Wert): So stimmen Gesamtpreis und "Anwenden"/"Speichern" auch mit
+		spinner.getEditor().setPromptText(field.common().isPresent() ? "" : MIXED);
+		// Auf den Text hören (nicht auf den bestätigten Wert): So stimmen die Beträge und "Anwenden"/"Speichern" auch mit
 		// noch nicht bestätigter Eingabe. Still lesen: Halb getippte Preise sollen keine Meldung auslösen.
 		spinner.getEditor().textProperty().addListener((obs, oldVal, newVal) -> {
 			Double euros = factory.parseQuietly(newVal);
 			field.change(euros == null ? null : MoneyFormat.toCents(euros));
-			refreshTotal();
+			refreshAmounts();
 		});
 		return spinner;
 	}
@@ -394,10 +388,169 @@ public final class SeatDetailPopup {
 		return box;
 	}
 
-	private void refreshTotal() {
-		if (totalValue != null) {
-			totalValue.setText(MoneyFormat.formatCents(edit.totalCents()));
+	// ---- Zahlungen (KARV-199) ----
+
+	/**
+	 * Der Block "Zahlungen": bei mehreren Buchungen oben "bezahlt X von Y", dann die Tabelle, darunter "Zahlung hinzufügen",
+	 * bei einer Buchung mit dem Stand rechts, bei mehreren mit der Verteilung darunter.
+	 */
+	private Node paymentBlock() {
+		boolean single = edit.bookings().size() == 1;
+		paymentState.setStyle("-fx-font-weight: bold;");
+		Button addButton = new Button("Zahlung hinzufügen");
+		addButton.getStyleClass().add("button-default");
+		addButton.setDisable(!editMode);
+		addButton.setOnAction(event -> {
+			edit.addPayment(LocalDate.now());
+			List<PaymentEdit.Row> rows = edit.payments().rows();
+			PaymentLine line = new PaymentLine(rows.get(rows.size() - 1));
+			paymentLines.getChildren().add(line);
+			refreshAmounts();
+			line.amount.requestFocus();
+		});
+		edit.payments().rows().forEach(row -> paymentLines.getChildren().add(new PaymentLine(row)));
+
+		HBox columns = new HBox(4, columnLabel("Datum", 0), columnLabel("Art", 1), columnLabel("Betrag (€)", 2));
+		columns.visibleProperty().bind(Bindings.isNotEmpty(paymentLines.getChildren()));
+		columns.managedProperty().bind(columns.visibleProperty());
+		HBox title = new HBox(8, new Label("Zahlungen:"));
+		HBox footer = new HBox(8, addButton);
+		footer.setAlignment(Pos.CENTER_LEFT);
+		Region space = new Region();
+		HBox.setHgrow(space, Priority.ALWAYS);
+		(single ? footer : title).getChildren().addAll(space, paymentState);
+
+		paymentPreview.setWrapText(true);
+		paymentPreview.setMaxWidth(SUMMARY_MAX_WIDTH);
+		paymentPreview.setMaxHeight(SUMMARY_MAX_HEIGHT); // wie die Plätze oben: abgeschnitten mit "…", ganz im Tooltip
+		paymentPreview.visibleProperty().bind(paymentPreview.textProperty().isNotEmpty());
+		paymentPreview.managedProperty().bind(paymentPreview.visibleProperty());
+		Tooltip fullPreview = new Tooltip();
+		fullPreview.setWrapText(true);
+		fullPreview.setMaxWidth(2 * SUMMARY_MAX_WIDTH);
+		fullPreview.textProperty().bind(paymentPreview.textProperty());
+		paymentPreview.setTooltip(fullPreview);
+		return new VBox(4, title, columns, paymentLines, footer, paymentPreview);
+	}
+
+	private static Label columnLabel(String text, int column) {
+		Label label = new Label(text);
+		label.setPrefWidth(PAYMENT_WIDTHS[column]);
+		return label;
+	}
+
+	/** Eine Zeile der Zahlungen: Datum, Art, Betrag und ein Knopf zum Entfernen. */
+	private final class PaymentLine extends HBox {
+
+		private final DateText date;
+		private final TextField amount;
+
+		PaymentLine(PaymentEdit.Row row) {
+			super(4);
+			setAlignment(Pos.CENTER_LEFT);
+			TextField dateField = new TextField(row.date() == null ? "" : DateTimeInput.formatDate(row.date()));
+			dateField.setPromptText("tt.mm.jjjj");
+			dateField.setPrefWidth(PAYMENT_WIDTHS[0]);
+			dateField.setDisable(!editMode);
+			date = new DateText(dateField, "Bezahldatum", row.date() == null, typed -> change(index -> edit.payments().setDate(index, typed)));
+
+			ComboBox<PaymentStatus> method = methodCombo(row.method());
+			method.valueProperty().addListener((obs, oldVal, newVal) -> change(index -> edit.payments().setMethod(index, newVal)));
+
+			amount = new TextField(row.amount() == null ? "" : MoneyFormat.formatAmount(row.amount()));
+			amount.setPrefWidth(PAYMENT_WIDTHS[2]);
+			amount.setAlignment(Pos.CENTER_RIGHT);
+			amount.setDisable(!editMode);
+			amount.textProperty().addListener((obs, oldVal, newVal) -> change(index -> edit.payments().setAmountText(index, newVal)));
+			amount.focusedProperty().addListener((obs, wasFocused, isFocused) -> {
+				if (!isFocused) {
+					change(this::confirmAmount);
+				}
+			});
+
+			Button removeButton = crossButton(amount, "Zahlung entfernen");
+			removeButton.setOnAction(event -> {
+				// zuerst die Zeile: Verliert dabei eines ihrer Felder den Fokus, findet es keine fremde Zahlung mehr
+				int index = paymentLines.getChildren().indexOf(this);
+				paymentLines.getChildren().remove(index);
+				edit.payments().remove(index);
+				refreshAmounts();
+			});
+			getChildren().addAll(dateField, method, amount, removeButton);
 		}
+
+		/** Ändert die Zahlung dieser Zeile; ihre Stelle verschiebt sich, wenn eine Zeile darüber entfernt wird. */
+		private void change(IntConsumer action) {
+			int index = paymentLines.getChildren().indexOf(this);
+			if (index >= 0) {
+				action.accept(index);
+				refreshAmounts();
+			}
+		}
+
+		/** Beim Verlassen des Feldes: meldet einen unlesbaren Betrag und schreibt einen lesbaren als "15,00". */
+		private void confirmAmount(int index) {
+			PaymentEdit.Row row = edit.payments().rows().get(index);
+			if (row.unreadable() != null) {
+				reportError(index);
+			} else if (row.amount() != null) {
+				amount.setText(MoneyFormat.formatAmount(row.amount()));
+			}
+		}
+
+		/** Meldet, warum sich die Zeile nicht übernehmen lässt; {@code false}, wenn nichts dagegen spricht. */
+		private boolean reportError(int index) {
+			Optional<ValidationIssue> issue = edit.payments().rowError(index, fieldLabel("Betrag"));
+			issue.ifPresent(rejected -> InputFeedback.report(rejected, amount));
+			return issue.isPresent();
+		}
+	}
+
+	private ComboBox<PaymentStatus> methodCombo(PaymentStatus method) {
+		ComboBox<PaymentStatus> combo = new ComboBox<>();
+		combo.getItems().setAll(Stream.of(PaymentStatus.values()).filter(PaymentStatus::isPaid).toList());
+		combo.setConverter(new StringConverter<PaymentStatus>() {
+			@Override
+			public String toString(PaymentStatus status) {
+				return status == null ? "" : status.getDisplayName();
+			}
+
+			@Override
+			public PaymentStatus fromString(String string) {
+				return null; // Bei fixer ComboBox-Auswahl nicht erforderlich
+			}
+		});
+		combo.setValue(method);
+		combo.setPrefWidth(PAYMENT_WIDTHS[1]);
+		combo.setDisable(!editMode);
+		return combo;
+	}
+
+	/** Meldet die erste abgelehnte Zahlung; {@code true}, wenn "Anwenden" nichts übernehmen darf. */
+	private boolean paymentsRejected() {
+		for (int index = 0; index < paymentLines.getChildren().size(); index++) {
+			PaymentLine line = (PaymentLine) paymentLines.getChildren().get(index);
+			if (line.reportError(index)) {
+				line.amount.requestFocus();
+				return true;
+			}
+		}
+		Optional<String> error = edit.paymentError();
+		error.ifPresent(text -> StatusMessage.getInstance().show(Severity.ERROR, text));
+		return error.isPresent();
+	}
+
+	/** Gesamtpreis, Stand und Verteilung folgen den Eingaben. */
+	private void refreshAmounts() {
+		if (totalValue == null) {
+			paymentState.setText(edit.paymentState());
+			return;
+		}
+		totalValue.setText(MoneyFormat.formatCents(edit.totalCents()));
+		paymentState.setText(edit.paymentHeader());
+		Optional<String> error = edit.paymentError();
+		paymentPreview.setText(error.orElseGet(edit::paymentPreview));
+		paymentPreview.setStyle(error.isPresent() ? "-fx-text-fill: -fx-status-error-text;" : "");
 	}
 
 	private HBox buildButtonBar() {
@@ -416,6 +569,10 @@ public final class SeatDetailPopup {
 				}
 				// Nicht lesbare Daten zuerst auflösen (heute bzw. alter Stand), der Klick löst den Fokusverlust nicht immer aus
 				dateResolvers.forEach(Runnable::run);
+				paymentLines.getChildren().forEach(line -> ((PaymentLine) line).date.resolve());
+				if (paymentsRejected()) {
+					return;
+				}
 				// Ein gelöschter Nachname, bei dem andere Daten bleiben: stornieren oder nur den Namen löschen (KARV-121)
 				Map<Booking, Booking> removals = edit.nameRemovalsLeavingData();
 				NameRemovalDialog.Choice choice = removals.isEmpty() ? NameRemovalDialog.Choice.NAME_ONLY

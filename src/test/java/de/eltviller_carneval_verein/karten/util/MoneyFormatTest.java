@@ -30,4 +30,10 @@ class MoneyFormatTest {
 	void formatsNegativeAmounts() {
 		assertEquals("-5,00 €", MoneyFormat.formatCents(-500));
 	}
+
+	@Test
+	void formatsForInputFieldsWithoutCurrencyAndGrouping() {
+		assertEquals("1234,56", MoneyFormat.formatAmount(123456));
+		assertEquals("-3,00", MoneyFormat.formatAmount(-300));
+	}
 }
