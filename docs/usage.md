@@ -104,13 +104,13 @@ Select **Event** and **Vorstellung** in the header. Two views:
   "Ohne Platz" at the top; **"Platz zuweisen…"** assigns one to a free seat.
 - **"Saalansicht"** – the seating plan; the color tells what is left to do at a seat:
   - **green:** free;
-  - **orange** ("Reserviert"): something is still to be done – reserved and not paid, partly paid, or a refund is due;
+  - **yellow** ("Reserviert"): something is still to be done – reserved and not paid, partly paid, or a refund is due;
   - **red** ("Verkauft"): settled – paid in full, or a free ticket (a name, price 0 €, no payment);
   - **gray:** blocked.
 
   With **"Barrierefreie Sitzdarstellung"** (menu "Anzeige", on by default) the status does not depend on color alone:
-  a free seat is white with a green ring, a reserved one orange with dark stripes, a sold one solid red and a blocked
-  one gray with a cross; a legend below the plan explains them. Turned off, the seats are plain green, orange, red
+  a free seat is white with a green ring, a reserved one yellow with dark stripes, a sold one solid red and a blocked
+  one gray with a cross; a legend below the plan explains them. Turned off, the seats are plain green, yellow, red
   and gray as before 1.1.0, without legend.
 
 Selling:
@@ -138,8 +138,8 @@ A booking can have several payments, for example part in cash and part by card, 
 is paid when the payments add up to the price.
 
 **In the booking popup**, the block **"Zahlungen:"** lists them with "Datum", "Art" (Bar, Karte, Überweisung) and
-"Betrag (€)". To its right stands what is left to do: "Reserviert", "Noch 10,00 € offen", "5,00 € zu erstatten",
-"Bezahlt" or "Freikarte". It follows while you type.
+"Betrag (€)". Below the lines, to the right of the button "Zahlung hinzufügen", stands the state of the seat: "Frei",
+"Reserviert", "Noch 10,00 € offen", "5,00 € zu erstatten", "Bezahlt" or "Freikarte". It follows while you type.
 
 - **Pay:** **"Zahlung hinzufügen"** adds a line with Bar, today and the open amount. Change method, amount or date if
   needed.
@@ -171,7 +171,7 @@ possible at a single seat (`INP-006`).
 … entfernen?"). **"Bezahlt (€)"** (the sum) and **"Bezahlt am"** (the latest date) can be edited only if the booking
 has exactly one payment.
 
-If the price of a booking changes after it was paid, its payments stay as they are, and the seat turns orange with the
+If the price of a booking changes after it was paid, its payments stay as they are, and the seat turns yellow with the
 difference.
 
 **Moving and swapping (edit mode):** bookings can be moved to other seats of the same presentation, from both views.

@@ -308,8 +308,9 @@ workstation right after the update knows the head but not yet the cash registers
 remove the lock. So the feature on the head follows the **units in the version store** (`HeadRequires`), and a stored
 feature **stays until a save deletes the last cash register** of the event. The cost, accepted: a head can keep the
 feature although every cash register is deleted (or there never was one), and the event then stays locked for 1.1.
-`payments` (KARV-199) follows the save itself: every booking that is written carries it, and the head gets it with the
-first save that writes anything in the event and **never loses it**. The two features are independent of each other.
+`payments` (KARV-199) follows the save itself: every booking that a save or a conflict resolution writes carries it (for
+the one exception see [Payments per booking](#payments-per-booking-karv-199)), and the head gets it with the first save
+that writes anything in the event and **never loses it**. The two features are independent of each other.
 
 The gate (`ContentGate`, rules in `ContentRules`) calls a version too new if
 
@@ -729,7 +730,7 @@ install.
 ## Accessible seat display (KARV-26)
 
 **Decision:** With "Barrierefreie Sitzdarstellung" (menu "Anzeige", on by default) the seat status no longer depends on
-color alone: free is white with a green ring, reserved orange with dark stripes, sold solid red, blocked gray with a
+color alone: free is white with a green ring, reserved yellow with dark stripes, sold solid red, blocked gray with a
 white cross. A legend below the plan explains it. The customer display only distinguishes free (ring) and taken (red).
 Switched off, the plain colors of earlier versions apply. The choice is stored as `display.seatPatterns`.
 
@@ -903,9 +904,11 @@ would conflict over the whole list. A unit below the event is merged by the exis
   leaves none alive. A save writes the head along, even if nothing else changed on it. Order within one save
   (`HeadRequires`): created or changed register units stand before every presentation and before the deletions that
   revive a head; a living head that keeps or gains the feature stands before the registers, a head that loses it after
-  the deletions of the registers. A break-off then leaves at most a head with the feature and no register, a second
-  amount in the old fields, or a head that keeps the feature; 1.1 never opens an event with emptied old fields. Why not stay open for 1.1: payments without a register would fall into the register of
-  the presentation, there is no rule "old field wins" for a shared register, and 1.1 would show stale amounts.
+  the deletions of the registers. Since KARV-199 that last case no longer occurs: such a save also sets `payments`, so
+  the head still carries a feature and is written first. A break-off then leaves at most a head with the feature and no
+  register, a second amount in the old fields, or a head that keeps the feature; 1.1 never opens an event with emptied
+  old fields. Why not stay open for 1.1: payments without a register would fall into the register of the presentation,
+  there is no rule "old field wins" for a shared register, and 1.1 would show stale amounts.
 - **"Registers not yet reconciled".** On a workstation right after the update the head carries the feature but the
   registers have not arrived (1.1 skipped their list entries). If a shared folder is connected, no full sync has
   finished since the start (`SyncService.fullSyncCompletedSinceStart`, `SyncListener.fullSyncCompleted`) and the store
@@ -954,7 +957,7 @@ edits them on their own.
 **Meaning of "paid":** A booking is paid if it has a payment and nothing is open (price minus the sum of the
 payments = 0), or if it is a free ticket (reserved, price 0, no payment). Everything else with a name or a payment is
 "reserved": partly paid, refund due, not paid yet. The state is computed, never stored. Two groups of old bookings
-therefore look different after the update: a paid booking whose amount differs from the price is now orange and no
+therefore look different after the update: a paid booking whose amount differs from the price is now yellow and no
 longer counts as paid, and a reserved one for 0 € without a payment method is now red and does. Expected cash and
 revenue stay the same.
 
@@ -964,12 +967,16 @@ revenue stay the same.
   payment still agree on the first one. Loading writes nothing; a booking is written in the new form when somebody
   changes it.
 - **A payment without an amount** exists only from 1.1 and means "the price at the time". It counts as the current
-  price and gets the former price as its amount as soon as the price changes, so a payment never changes in hindsight:
-  on a price change (`SaleDates`, `Payments.keepAmountlessAtPrice`), when taking one's own value of the payment or the
-  price in the conflict dialog (`ConflictActions`), and in the seat dialog, which uses the price it showed when it
-  opened even if the standard price changes in the meantime.
+  price and gets the former price as its amount when the price of the booking changes, so that the sum paid does not
+  change in hindsight: on a price change (`SaleDates`, `Payments.keepAmountlessAtPrice`), when taking one's own value of
+  the payment or the booking's price in the conflict dialog (`ConflictActions`), and in the seat dialog, which uses the
+  price it showed when it opened even if the standard price changes in the meantime. Two cases are not covered, and the
+  payment then keeps following the current price: the former price cannot be determined when taking one's own payment,
+  and taking one's own standard price of a presentation, which is set without fixing it at the bookings.
 - **Lock for 1.1 through `requires`**, feature `payments`. Every booking 1.2 writes carries it, also one without a
-  payment and one written by a conflict resolution (`BookingPayments.withRequires`). The head of the event gets it with
+  payment and one written by a conflict resolution (`BookingPayments.withRequires`). The one exception is resetting a
+  damaged booking (`SyncService.resetToLastReadable`), which writes the last readable content back as it is: content of
+  1.1 stays without the feature, which is harmless because 1.1 can read all of it. The head of the event gets it with
   the first save that writes anything in the event, even only a cancellation, and keeps it for good (`HeadRequires`);
   bookings are not rewritten for it. A save without a change writes nothing. If the head is damaged or waiting, sales
   are saved without it and the next save catches up; the bookings are locked for 1.1 on their own. Why at once and not
@@ -986,14 +993,16 @@ revenue stay the same.
   must not end up with another customer. If the side that gives way had payments of its own, the list is disputed as a
   whole. If both sides carry the same booking, payments are merged per id, also when the common base was another booking.
 - **Payment and price are no longer coupled.** Until 1.1 a merge kept both together, because a paid seat stayed red
-  although the amount no longer matched. Now the result shows the difference by itself (orange, "Noch X offen" or "X zu
+  although the amount no longer matched. Now the result shows the difference by itself (yellow, "Noch X offen" or "X zu
   erstatten", `SEA-020`).
 - **Paying several seats at once** splits every payment into one payment per seat, seat after seat in place order and
   bookings without a seat last (`Payments.plan`). The order is fixed when the dialog opens: it depends on the booking
   id where places are equal, and applying the dialog can give a free booking a new id. Otherwise the result could
   differ from the preview.
 - **Cash figures** add up the payments, also those of partly paid bookings; a refund reduces the total of its method.
-  The number of tickets counts a booking in each of its methods and once in "Gesamt" (`BookingTotals`, `CashFigures`).
+  The number of tickets counts a booking in each of its methods and once in "Gesamt" (`BookingTotals`, `CashFigures`);
+  a refund alone does not count, except for a converted payment (`"v1"`) with a negative amount, so that data from 1.1
+  show the same number as before.
 
 **Names in use:** `payments` on `Booking`; `id`, `method`, `amount`, `date` on `Payment`; `payments` as a feature in
 `requires`; `"v1"` as a payment id for converted payments only, new payments get a UUID. The codes `SEA-013` and

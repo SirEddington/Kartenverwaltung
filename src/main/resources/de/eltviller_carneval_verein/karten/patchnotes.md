@@ -28,7 +28,7 @@
 ### Verbessert
 - Die Saalansicht öffnet schneller, auch beim ersten Mal nach dem Start. Auch der Wechsel zwischen
   den Ansichten des Programms geht etwas zügiger.
-- Weicht bei einer bezahlten Buchung der gezahlte Betrag vom Preis ab, ist der Sitz jetzt orange
+- Weicht bei einer bezahlten Buchung der gezahlte Betrag vom Preis ab, ist der Sitz jetzt gelb
   statt rot, mit „Noch … offen“ oder „… zu erstatten“, und zählt nicht mehr als bezahlt. Soll und
   Einnahmen bleiben gleich.
 - Eine reservierte Karte für 0 € ohne Zahlungsart ist jetzt rot, heißt „Freikarte“ und zählt als

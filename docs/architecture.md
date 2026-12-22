@@ -142,7 +142,7 @@ bridge between model and store.
   *unassigned*" instead of losing a sale.
 - **Payments of 1.1** (`BookingPayments`, KARV-199): converts the old payment fields of a booking to the list, on JSON
   level, for every way a booking is read, compared or merged; also brings the versions a policy sees into one form,
-  puts `requires: ["payments"]` on every booking that is written, and converts old conflict notes.
+  puts `requires: ["payments"]` on every booking a save or a conflict resolution writes, and converts old conflict notes.
 - **Content rules** (`ContentRules`): what the store's `ContentGate` treats as too new in content (`requires`, an
   unknown payment method, a malformed payment list).
 - **Lock for 1.1** (`HeadRequires`, KARV-144, KARV-199): the save derives `requires` on the event head: `cashRegisters`
@@ -291,7 +291,7 @@ Notable 1.1 pieces:
 - **Labels** (`ui.hall.PlanText`): one computation for hall objects and tables. A table label is computed in the
   unrotated table (rotation from the table axis), turns with the table and never stands upside down.
 - **Seat look** (`ui.sales.SeatLook`): fill per `SeatStatus`. With the accessible display (KARV-26) free is a white
-  seat with a green ring, reserved orange with dark stripes, sold solid red, blocked gray with a white cross; rings and
+  seat with a green ring, reserved yellow with dark stripes, sold solid red, blocked gray with a white cross; rings and
   stripes are gradients with hard stops, only the cross is a separate node that lets clicks through.
 - **Display preferences** (`ui.DisplayPreferences`, KARV-76): one app-wide instance of the "Anzeige" choices
   (`PlanLabelOptions`, seat patterns, selection hint with its placement and edge avoidance, summary placement), shared by sales view, customer display and
