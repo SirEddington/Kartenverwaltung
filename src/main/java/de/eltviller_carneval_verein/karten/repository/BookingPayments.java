@@ -85,7 +85,7 @@ public final class BookingPayments {
 		return result;
 	}
 
-	/** Eine Kopie mit dem Merkmal {@code payments} in {@code requires}. */
+	/** Eine Kopie mit dem Merkmal {@code payments} in {@code requires}; andere Merkmale bleiben. */
 	static ObjectNode withRequires(ObjectNode booking) {
 		return Requires.with(booking, Requires.PAYMENTS, true);
 	}

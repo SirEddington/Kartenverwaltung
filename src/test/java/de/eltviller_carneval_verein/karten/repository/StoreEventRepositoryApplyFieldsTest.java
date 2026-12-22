@@ -9,6 +9,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
 import java.nio.file.Path;
+import java.time.LocalDate;
+import java.util.List;
 import java.util.Set;
 
 import org.junit.jupiter.api.BeforeEach;
@@ -21,6 +23,8 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 
 import de.eltviller_carneval_verein.karten.model.Booking;
 import de.eltviller_carneval_verein.karten.model.Event;
+import de.eltviller_carneval_verein.karten.model.Payment;
+import de.eltviller_carneval_verein.karten.model.PaymentStatus;
 import de.eltviller_carneval_verein.karten.model.Presentation;
 import de.eltviller_carneval_verein.karten.store.SyncService;
 import de.eltviller_carneval_verein.karten.store.TestSyncServices;
@@ -207,5 +211,28 @@ class StoreEventRepositoryApplyFieldsTest {
 		assertEquals(sale.getId(), read.getId());
 		assertEquals("Müller", read.getLastName());
 		assertNull(repository.readBooking(node().put("tableNumber", "keine Zahl")));
+	}
+
+	/** Ein Inhalt aus v1.1 (etwa eine weichende alte Version beim Wiederherstellen) liest sich als eine Zahlung "v1". */
+	@Test
+	void readBookingReadsOldPayloadAsOnePayment() {
+		ObjectNode old = node().put("id", "b1").put("seatId", "seat-1").put("lastName", "Müller").put("paymentStatus", "CARD")
+				.put("paidAmount", 1500).put("paymentDate", "2026-12-01");
+
+		Booking read = repository.readBooking(old);
+
+		assertEquals(List.of(new Payment(BookingPayments.V1_ID, PaymentStatus.CARD, 1500, LocalDate.of(2026, 12, 1))),
+				read.getPayments());
+		assertTrue(read.getUnknown().isEmpty(), read.getUnknown().asMap().toString());
+	}
+
+	/** Felder im Format von v1.1 (etwa aus einem alten Konfliktvermerk) setzen eine Zahlung "v1" im Modell. */
+	@Test
+	void applyFieldsReadsOldFieldsAsOnePayment() {
+		repository.applyFields(saleUnit, node().put("paymentStatus", "CASH").put("paidAmount", 1200));
+
+		assertEquals(List.of(new Payment(BookingPayments.V1_ID, PaymentStatus.CASH, 1200, null)), sale.getPayments());
+		assertTrue(sale.getUnknown().isEmpty(), sale.getUnknown().asMap().toString());
+		assertEquals("Müller", sale.getLastName());
 	}
 }

@@ -443,6 +443,21 @@ class HeadPresentationHallPolicyTest {
 		assertTrue(deleted.deleted());
 	}
 
+	/** Trägt jede Seite ein anderes Merkmal, trägt das Ergebnis beide, alphabetisch (KARV-199). */
+	@Test
+	void unionOfFeatures() {
+		Version base = version(THIRD, "{\"id\":\"event-1\",\"name\":\"Session\",\"archived\":false}");
+		Version mine = version(OWN,
+				"{\"id\":\"event-1\",\"name\":\"Session 2027\",\"archived\":false,\"requires\":[\"cashRegisters\"]}");
+		Version theirs = version(OTHER, "{\"id\":\"event-1\",\"name\":\"Session\",\"archived\":true,\"requires\":[\"payments\"]}");
+
+		Resolution both = HEAD_POLICY.resolve(input(HEAD, base, mine, theirs, theirs));
+
+		assertEquals(json("{\"id\":\"event-1\",\"name\":\"Session 2027\",\"archived\":true,"
+				+ "\"requires\":[\"cashRegisters\",\"payments\"]}"), both.payload());
+		assertNull(both.note());
+	}
+
 	// <-- Event-Kopf
 
 	// Halle -->

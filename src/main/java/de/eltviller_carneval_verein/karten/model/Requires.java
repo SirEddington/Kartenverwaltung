@@ -1,6 +1,7 @@
 package de.eltviller_carneval_verein.karten.model;
 
 import java.util.Set;
+import java.util.TreeSet;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
@@ -21,11 +22,14 @@ public final class Requires {
 	 */
 	public static final String CASH_REGISTERS = "cashRegisters";
 
-	/** Das Merkmal an jeder Buchung, die 1.2 schreibt (KARV-199): Zahlungen als Liste {@code payments}. */
+	/**
+	 * Das Merkmal der Zahlungen als Liste {@code payments} (KARV-199): an jeder Buchung, die 1.2 schreibt, und am Event-Kopf,
+	 * sobald ein Rechner mit 1.2 im Event gespeichert hat.
+	 */
 	public static final String PAYMENTS = "payments";
 
 	/** Die Merkmale, die diese Programmversion versteht. Version 1.1 kannte keine. */
-	public static final Set<String> KNOWN = Set.of(CASH_REGISTERS);
+	public static final Set<String> KNOWN = Set.of(CASH_REGISTERS, PAYMENTS);
 
 	private Requires() {
 	}
@@ -66,13 +70,39 @@ public final class Requires {
 		return false;
 	}
 
-	/** Eine Kopie des Inhalts mit {@code "requires": [feature]} bzw. ohne das Feld. */
+	/**
+	 * Die Texte im Array {@code value} als neue, alphabetisch geordnete Menge; fehlend, {@code null}, ein anderer Wert und
+	 * {@code []} ergeben die leere Menge.
+	 */
+	public static Set<String> features(JsonNode value) {
+		Set<String> features = new TreeSet<>();
+		if (value != null && value.isArray()) {
+			for (JsonNode entry : value) {
+				if (entry.isTextual()) {
+					features.add(entry.asText());
+				}
+			}
+		}
+		return features;
+	}
+
+	/**
+	 * Eine Kopie des Inhalts, in deren {@code requires} das Merkmal steht bzw. fehlt; die anderen Merkmale bleiben
+	 * ({@link #features}), alphabetisch geordnet. Ohne Merkmal fehlt das Feld. Für einen Inhalt, dessen {@code requires}
+	 * fehlt oder erfüllt ist ({@link #satisfied}): Andere Werte als Texte im Array fielen weg.
+	 */
 	public static ObjectNode with(ObjectNode payload, String feature, boolean present) {
 		ObjectNode copy = payload.deepCopy();
+		Set<String> features = features(copy.get(KEY));
 		if (present) {
-			copy.putArray(KEY).add(feature);
+			features.add(feature);
 		} else {
+			features.remove(feature);
+		}
+		if (features.isEmpty()) {
 			copy.remove(KEY);
+		} else {
+			features.forEach(copy.putArray(KEY)::add);
 		}
 		return copy;
 	}

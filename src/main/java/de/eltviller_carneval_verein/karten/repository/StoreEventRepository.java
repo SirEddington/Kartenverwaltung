@@ -33,6 +33,7 @@ import de.eltviller_carneval_verein.karten.model.CashRegister.Kind;
 import de.eltviller_carneval_verein.karten.model.Event;
 import de.eltviller_carneval_verein.karten.model.Hall;
 import de.eltviller_carneval_verein.karten.model.Presentation;
+import de.eltviller_carneval_verein.karten.model.Requires;
 import de.eltviller_carneval_verein.karten.repository.UnitMapper.Assembly;
 import de.eltviller_carneval_verein.karten.store.ChainStep;
 import de.eltviller_carneval_verein.karten.store.ConflictInput;
@@ -860,9 +861,10 @@ public class StoreEventRepository implements EventRepository {
 	}
 
 	/**
-	 * Ob der Kopf des Events im Versionsspeicher das Merkmal der Kassen trägt ({@link HeadRequires#carries}); bei einem
-	 * gelöschten Kopf sein letzter nicht gelöschter Stand. Nur dafür wird die Kette gelesen (selten: beim Wiederherstellen);
-	 * lässt sie sich nicht lesen, gilt das Merkmal als gesetzt (die vorsichtige Richtung).
+	 * Ob der Kopf des Events im Versionsspeicher das Merkmal der Kassen trägt ({@link HeadRequires#carries}; ein Kopf nur
+	 * mit {@code payments} trägt es nicht); bei einem gelöschten Kopf sein letzter nicht gelöschter Stand. Nur dafür wird
+	 * die Kette gelesen (selten: beim Wiederherstellen); lässt sie sich nicht lesen, gilt das Merkmal als gesetzt (die
+	 * vorsichtige Richtung).
 	 */
 	private boolean headCarriesRequires(String eventId) {
 		UnitKey head = UnitKey.event(eventId);
@@ -871,11 +873,11 @@ public class StoreEventRepository implements EventRepository {
 			return false;
 		}
 		if (!state.deleted()) {
-			return HeadRequires.carries(state.payload());
+			return HeadRequires.carries(state.payload(), Requires.CASH_REGISTERS);
 		}
 		try {
 			Version last = sync.unitState(head).lastLive();
-			return last != null && HeadRequires.carries(last.payload());
+			return last != null && HeadRequires.carries(last.payload(), Requires.CASH_REGISTERS);
 		} catch (IOException e) {
 			LOG.log(Level.WARNING, "Der letzte Stand von " + head.relativePath() + " ließ sich nicht lesen", e);
 			return true;

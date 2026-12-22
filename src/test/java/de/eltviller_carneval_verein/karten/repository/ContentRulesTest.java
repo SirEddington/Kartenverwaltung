@@ -112,9 +112,16 @@ class ContentRulesTest {
 		assertTrue(newer(HEAD, "{\"requires\":[\"cashRegisters\",\"x-unbekannt\"]}"));
 	}
 
+	/** Das Merkmal der Zahlungen (KARV-199) kennt diese Version an Kopf und Buchung, auch neben dem der Kassen. */
+	@Test
+	void paymentsFeatureIsKnown() throws Exception {
+		assertFalse(newer(BOOKING, "{\"requires\":[\"payments\"]}"));
+		assertFalse(newer(HEAD, "{\"requires\":[\"cashRegisters\",\"payments\"]}"));
+	}
+
 	@Test
 	void rulesIdIsComputedFromItsInputs() {
-		assertEquals("gate-2;payment=CARD,CASH,NONE,TRANSFER;requires=cashRegisters", ContentRules.GATE.rulesId());
+		assertEquals("gate-2;payment=CARD,CASH,NONE,TRANSFER;requires=cashRegisters,payments", ContentRules.GATE.rulesId());
 		assertEquals(Set.of("Booking.paymentStatus", "Payment.method"), ContentRules.STRICT_FIELDS);
 	}
 

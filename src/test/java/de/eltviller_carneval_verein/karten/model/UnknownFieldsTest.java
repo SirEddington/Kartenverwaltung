@@ -240,7 +240,7 @@ class UnknownFieldsTest {
 		assertFalse(Requires.satisfied(mapper.readTree("{}")));
 		assertFalse(Requires.satisfied(mapper.readTree("0")));
 		assertEquals("requires", Requires.KEY);
-		assertEquals(Set.of("cashRegisters"), Requires.KNOWN);
+		assertEquals(Set.of("cashRegisters", "payments"), Requires.KNOWN);
 		assertEquals("cashRegisters", Requires.CASH_REGISTERS);
 		assertTrue(Requires.satisfied(mapper.readTree("[\"cashRegisters\"]")));
 		assertFalse(Requires.satisfied(mapper.readTree("[\"cashRegisters\",\"x-test-merkmal\"]")));

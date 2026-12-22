@@ -102,7 +102,7 @@ class SyncServiceGateTest {
 	/** Eine Liste {@code payments} in falscher Bauform sperrt die Buchung (KARV-199), unter der Kennung {@code gate-2}. */
 	@Test
 	void malformedPaymentsLockTheBooking() throws IOException {
-		assertEquals("gate-2;payment=CARD,CASH,NONE,TRANSFER;requires=cashRegisters", ContentRules.GATE.rulesId());
+		assertEquals("gate-2;payment=CARD,CASH,NONE,TRANSFER;requires=cashRegisters,payments", ContentRules.GATE.rulesId());
 		Path appData = dir.resolve("a");
 		ObjectNode payload = MAPPER.createObjectNode();
 		payload.putArray("payments").addObject().put("id", "z1").put("method", "NONE");
