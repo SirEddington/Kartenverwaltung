@@ -374,7 +374,7 @@ class BookingSyncTest {
 		Presentation presentation = newPresentation(plan);
 		Seat target = seat(plan, 1, 1);
 		Booking[] pair = twoBookingsOnSeat(presentation, target, "Erste", "Zweite");
-		pair[1].setPaymentStatus(PaymentStatus.CASH);
+		Payment cash = TestPayments.pay(pair[1], PaymentStatus.CASH);
 		assertTrue(hasSeatDouble(presentation));
 
 		Report report = Syncs.sync(presentation, plan);
@@ -385,7 +385,7 @@ class BookingSyncTest {
 		assertTrue(pair[1].isUnassigned());
 		assertNull(pair[1].getSeatId());
 		assertEquals("Zweite", pair[1].getLastName());
-		assertEquals(PaymentStatus.CASH, pair[1].getPaymentStatus());
+		assertEquals(List.of(cash), pair[1].getPayments());
 		assertEquals(new Report(1, 3, 0, 1), report);
 		assertEquals(5, presentation.getBookings().size());
 		assertFalse(hasSeatDouble(presentation));
@@ -509,7 +509,7 @@ class BookingSyncTest {
 		seated.setLastName("Meier");
 		Booking lost = snapshotBooking(presentation, "A", 7, 1);
 		lost.setLastName("Müller");
-		lost.setPaymentStatus(PaymentStatus.CASH);
+		TestPayments.pay(lost, PaymentStatus.CASH);
 		Syncs.sync(presentation, plan);
 		assertTrue(lost.isUnassigned());
 
@@ -605,7 +605,7 @@ class BookingSyncTest {
 		Seat paidSeat = seat(plan, 2, 1);
 		Booking paid = bookingOf(presentation, paidSeat);
 		paid.setLastName("Müller");
-		paid.setPaymentStatus(PaymentStatus.CASH);
+		Payment cash = TestPayments.pay(paid, PaymentStatus.CASH);
 		// Hallenwechsel: die Vorstellung verliert ihre Bestuhlung
 		presentation.setSeatingPlanId(null);
 		Syncs.sync(presentation, null);
@@ -621,7 +621,7 @@ class BookingSyncTest {
 		assertSame(paid, bookingOf(presentation, paidSeat));
 		assertFalse(paid.isUnassigned());
 		assertEquals("Müller", paid.getLastName());
-		assertEquals(PaymentStatus.CASH, paid.getPaymentStatus());
+		assertEquals(List.of(cash), paid.getPayments());
 		for (Seat seat : plan.getSeats()) {
 			Booking booking = bookingOf(presentation, seat);
 			assertNotNull(booking, "Keine Buchung für " + seat.getId());
@@ -660,6 +660,35 @@ class BookingSyncTest {
 		assertEquals(other.getId(), presentation.getSeatingPlanId());
 		assertTrue(lost.isUnassigned());
 		assertEquals(4, presentation.getBookings().size());
+	}
+
+	/**
+	 * Die Vorschau rechnet auf Kopien; die kennen den Standardpreis der Vorstellung (KARV-199). Eine Buchung ohne
+	 * Einzelpreis mit einer Zahlung über den Standardpreis ist belegt und bezahlt und bleibt ohne Platz erhalten, wie beim
+	 * Wechsel selbst.
+	 */
+	@Test
+	void previewKeepsPaidBookingAtStandardPrice() {
+		SeatingPlan oldPlan = newPlan();
+		Presentation presentation = newPresentation(oldPlan);
+		presentation.setPrice(1500);
+		Syncs.sync(presentation, oldPlan);
+		Booking paid = snapshotBooking(presentation, "Z", 9, 9);
+		paid.setPayments(List.of(new Payment(Payment.newId(), PaymentStatus.CASH, 1500, null)));
+		assertTrue(paid.isPaid());
+		Booking copy = paid.copy();
+		assertTrue(copy.isTaken(), "die Kopie ist belegt");
+		assertTrue(copy.isPaid(), "die Kopie ist bezahlt");
+		SeatingPlan other = planWithRowA(oldPlan.getParent(), 1, 3);
+		List<Booking> bookingsBefore = List.copyOf(presentation.getBookings());
+
+		Report preview = Syncs.preview(presentation, other);
+
+		assertEquals(bookingsBefore, presentation.getBookings(), "die Kopien stehen nicht in der Vorstellung");
+		assertEquals(1, preview.unassigned());
+		assertEquals(preview, Syncs.switchPlan(presentation, other));
+		assertTrue(paid.isUnassigned());
+		assertTrue(paid.isPaid());
 	}
 
 	@Test
@@ -745,7 +774,7 @@ class BookingSyncTest {
 		Syncs.sync(presentation, plan);
 		Seat target = seat(plan, 1, 2);
 		Booking occupant = bookingOf(presentation, target);
-		occupant.setPaymentStatus(PaymentStatus.CARD);
+		TestPayments.pay(occupant, PaymentStatus.CARD);
 		Booking lost = snapshotBooking(presentation, "Z", 9, 9);
 		lost.setLastName("Schmidt");
 		lost.setUnassigned(true);

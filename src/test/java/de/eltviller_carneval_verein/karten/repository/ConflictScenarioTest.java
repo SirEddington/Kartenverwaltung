@@ -13,6 +13,7 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
+import java.time.LocalDate;
 import java.time.LocalTime;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -49,12 +50,17 @@ import de.eltviller_carneval_verein.karten.model.BookingMove;
 import de.eltviller_carneval_verein.karten.model.BookingSync;
 import de.eltviller_carneval_verein.karten.model.Event;
 import de.eltviller_carneval_verein.karten.model.Hall;
+import de.eltviller_carneval_verein.karten.model.Payment;
 import de.eltviller_carneval_verein.karten.model.PaymentStatus;
+import de.eltviller_carneval_verein.karten.model.Payments;
 import de.eltviller_carneval_verein.karten.model.Presentation;
+import de.eltviller_carneval_verein.karten.model.Requires;
 import de.eltviller_carneval_verein.karten.model.Seat;
 import de.eltviller_carneval_verein.karten.model.SeatingPlan;
 import de.eltviller_carneval_verein.karten.model.Syncs;
 import de.eltviller_carneval_verein.karten.model.TableRow;
+import de.eltviller_carneval_verein.karten.model.TestPayments;
+import de.eltviller_carneval_verein.karten.store.Change;
 import de.eltviller_carneval_verein.karten.store.ConflictNote;
 import de.eltviller_carneval_verein.karten.store.ContentGate;
 import de.eltviller_carneval_verein.karten.store.FaultyFileLayer;
@@ -2093,6 +2099,257 @@ class ConflictScenarioTest {
 		assertTrue(a.open().isEmpty(), a.open().toString());
 	}
 
+	/** KARV-199: Beide Kassen tragen gleichzeitig eine Zahlung derselben Buchung ein: Beide haben danach beide. */
+	@Test
+	void twoMachinesAddPaymentConcurrently() throws IOException {
+		Machine[] m = machines("a", "b");
+		Machine a = m[0];
+		Machine b = m[1];
+		setUp(a, b);
+		Payment first = Payments.add(a.seat(0), PaymentStatus.CASH, 1000, LocalDate.of(2026, 12, 14));
+		a.repository.saveEvent(a.event);
+		Payment second = Payments.add(b.seat(0), PaymentStatus.CARD, 500, LocalDate.of(2026, 12, 15));
+		b.repository.saveEvent(b.event);
+
+		untilQuiet(a, b);
+
+		assertPaymentsEverywhere(List.of(first, second), a, b);
+	}
+
+	/**
+	 * KARV-199: Wie {@link #twoMachinesAddPaymentConcurrently}, auf einer Buchung, die v1.1 bezahlt gespeichert hat: Beide
+	 * Kassen wandeln sie für sich um, es bleiben drei Zahlungen, nicht vier.
+	 */
+	@Test
+	void twoMachinesAddPaymentToAnOldBookingConcurrently() throws IOException {
+		Machine[] m = machines("a", "b");
+		Machine a = m[0];
+		Machine b = m[1];
+		setUp(a, b);
+		UnitKey seat = seatUnit(a, 0);
+		ObjectNode old = a.eventState().get(seat).payload().deepCopy();
+		old.remove(Requires.KEY);
+		old.put("paymentStatus", "CASH").put("paidAmount", 1000).put("paymentDate", "2026-12-01");
+		a.sync.append("Kasse mit 1.1", List.of(new Change(seat, List.of(a.eventState().get(seat).version()), old, false)));
+		untilQuiet(a, b);
+		a.load();
+		b.load();
+		Payment converted = new Payment("v1", PaymentStatus.CASH, 1000, LocalDate.of(2026, 12, 1));
+		assertEquals(List.of(converted), b.seat(0).getPayments());
+
+		Payment first = Payments.add(a.seat(0), PaymentStatus.CASH, 200, LocalDate.of(2026, 12, 14));
+		a.repository.saveEvent(a.event);
+		Payment second = Payments.add(b.seat(0), PaymentStatus.CARD, 500, LocalDate.of(2026, 12, 15));
+		b.repository.saveEvent(b.event);
+		untilQuiet(a, b);
+
+		assertPaymentsEverywhere(List.of(converted, first, second), a, b);
+	}
+
+	/** Der erste Sitz trägt auf jedem Rechner diese Zahlungen, im Speicher (gesperrt für v1.1) und im Modell, ohne Konflikt. */
+	private static void assertPaymentsEverywhere(List<Payment> expected, Machine... machines) throws IOException {
+		assertConverged(machines);
+		for (Machine machine : machines) {
+			ObjectNode payload = machine.eventState().get(seatUnit(machine, 0)).payload();
+			List<String> stored = new ArrayList<>();
+			payload.path("payments").forEach(payment -> stored.add(payment.get("id").asText()));
+			assertEquals(expected.stream().map(Payment::getId).toList(), stored, machine.name);
+			assertTrue(Requires.contains(payload.get(Requires.KEY), Requires.PAYMENTS), machine.name);
+			assertEquals(expected, machine.seat(0).getPayments(), machine.name);
+			assertEquals(List.of(), machine.open(), machine.name);
+		}
+	}
+
+	// Eine Auflösung verliert, während der andere Rechner weiterarbeitet (KARV-199, abgesenkte Basis aus KARV-98) -->
+
+	/** Die zwei Rechner einer verlorenen Auflösung am ersten Sitz: {@code resolver} löst auf, {@code other} war schneller. */
+	private record LostResolution(Machine resolver, Machine other) {
+	}
+
+	/** Zwei Rechner im Nextcloud-Ordner mit der Buchung am ersten Sitz; {@code resolver} nennt den, der auflösen wird. */
+	private LostResolution lostResolution(String resolver) throws IOException {
+		Machine[] m = cloudMachines("a", "b");
+		setUp(m[0], m[1]);
+		untilQuiet(m);
+		return "a".equals(resolver) ? new LostResolution(m[0], m[1]) : new LostResolution(m[1], m[0]);
+	}
+
+	/** Ändert die Buchung am ersten Sitz und speichert, nur im eigenen Client-Ordner. */
+	private void edit(Machine machine, Consumer<Booking> change) {
+		change.accept(machine.seat(0));
+		machine.repository.saveEvent(machine.event);
+		localTick(machine);
+	}
+
+	/**
+	 * Beide ändern die Buchung am ersten Sitz gleichzeitig. Der andere Rechner ist zuerst auf dem Server; der auflösende
+	 * holt dessen Fassung und führt zusammen, seine Auflösung liegt aber erst in seinem Client-Ordner.
+	 */
+	private void forkAndResolve(LostResolution at, Consumer<Booking> onResolver, Consumer<Booking> onOther)
+			throws IOException {
+		edit(at.other(), onOther);
+		edit(at.resolver(), onResolver);
+		cloud.step(at.other().name);
+		cloud.step(at.resolver().name);
+		for (int round = 0; round < 3; round++) {
+			localTick(at.resolver());
+		}
+		UnitKey seat = seatUnit(at.resolver(), 0);
+		assertTrue(at.resolver().sync.unitState(seat).current().marks().resolution(), "die Auflösung ist geschrieben");
+		assertFalse(at.other().sync.unitState(seat).current().marks().resolution(), "der andere Rechner kennt sie nicht");
+	}
+
+	/** Der andere Rechner ändert weiter, ohne die Auflösung zu kennen, und ist wieder schneller: Sie verliert. */
+	private void overtake(LostResolution at, Consumer<Booking> onOther) throws IOException {
+		edit(at.other(), onOther);
+		cloud.step(at.other().name);
+		cloud.step(at.resolver().name);
+		untilQuiet(at.resolver(), at.other());
+	}
+
+	private static Consumer<Booking> adds(Payment payment) {
+		return booking -> {
+			List<Payment> payments = new ArrayList<>(booking.getPayments());
+			payments.add(payment);
+			booking.setPayments(payments);
+		};
+	}
+
+	private static Consumer<Booking> removes(Payment payment) {
+		return booking -> assertTrue(Payments.remove(booking, payment.getId()), "die Zahlung ist da");
+	}
+
+	private static final LocalDate PAID_ON = LocalDate.of(2026, 12, 14);
+
+	/**
+	 * Der andere Rechner trägt eine Zahlung ein und entfernt sie wieder, bevor er die Auflösung des ersten (der nur die
+	 * E-Mail änderte) kennt: Sie bleibt entfernt, obwohl die verlorene Auflösung sie trägt und die abgesenkte Basis nicht.
+	 */
+	@ParameterizedTest(name = "löst auf: {0}")
+	@ValueSource(strings = { "a", "b" })
+	void removedPaymentStaysRemovedAfterALostResolution(String resolver) throws IOException {
+		LostResolution at = lostResolution(resolver);
+		Payment payment = new Payment(null, PaymentStatus.CARD, 500, PAID_ON);
+
+		forkAndResolve(at, booking -> booking.setEMail("neu@example.org"), adds(payment));
+		overtake(at, removes(payment));
+
+		assertPaymentsEverywhere(List.of(), at.resolver(), at.other());
+		assertEquals("neu@example.org", at.other().seat(0).getEMail(), "die andere Änderung bleibt");
+	}
+
+	/** Beide tragen eine Zahlung ein, der andere Rechner entfernt seine wieder: Es bleibt nur die des auflösenden. */
+	@ParameterizedTest(name = "löst auf: {0}")
+	@ValueSource(strings = { "a", "b" })
+	void onlyTheRemovedOfTwoPaymentsIsGoneAfterALostResolution(String resolver) throws IOException {
+		LostResolution at = lostResolution(resolver);
+		Payment kept = new Payment(null, PaymentStatus.CASH, 1000, PAID_ON);
+		Payment removed = new Payment(null, PaymentStatus.CARD, 500, PAID_ON);
+
+		forkAndResolve(at, adds(kept), adds(removed));
+		overtake(at, removes(removed));
+
+		assertPaymentsEverywhere(List.of(kept), at.resolver(), at.other());
+	}
+
+	/** Wie oben, der auflösende Rechner ändert auf seiner Auflösung noch etwas anderes: Die Zahlung bleibt entfernt. */
+	@ParameterizedTest(name = "löst auf: {0}")
+	@ValueSource(strings = { "a", "b" })
+	void removedPaymentStaysRemovedWhenTheResolverEditsSomethingElse(String resolver) throws IOException {
+		LostResolution at = lostResolution(resolver);
+		Payment payment = new Payment(null, PaymentStatus.CARD, 500, PAID_ON);
+
+		forkAndResolve(at, booking -> booking.setEMail("neu@example.org"), adds(payment));
+		assertEquals(List.of(payment), at.resolver().seat(0).getPayments());
+		edit(at.resolver(), booking -> booking.setComment("Fenster"));
+		overtake(at, removes(payment));
+
+		assertPaymentsEverywhere(List.of(), at.resolver(), at.other());
+		assertEquals("Fenster", at.other().seat(0).getComment(), "die andere Änderung bleibt");
+	}
+
+	/** Der auflösende Rechner entfernt die Zahlung des anderen auf seiner Auflösung: Auch dann bleibt sie entfernt. */
+	@ParameterizedTest(name = "löst auf: {0}")
+	@ValueSource(strings = { "a", "b" })
+	void paymentRemovedByTheResolverStaysRemovedAfterALostResolution(String resolver) throws IOException {
+		LostResolution at = lostResolution(resolver);
+		Payment payment = new Payment(null, PaymentStatus.CARD, 500, PAID_ON);
+
+		forkAndResolve(at, booking -> booking.setEMail("neu@example.org"), adds(payment));
+		edit(at.resolver(), removes(payment));
+		overtake(at, booking -> booking.setComment("Fenster"));
+
+		assertPaymentsEverywhere(List.of(), at.resolver(), at.other());
+		assertEquals("Fenster", at.resolver().seat(0).getComment(), "die andere Änderung bleibt");
+	}
+
+	/** Die Zahlung des auflösenden Rechners kennt niemand sonst: Sie fehlt dem anderen, weil er sie nie sah, und bleibt. */
+	@ParameterizedTest(name = "löst auf: {0}")
+	@ValueSource(strings = { "a", "b" })
+	void newPaymentStaysAfterALostResolution(String resolver) throws IOException {
+		LostResolution at = lostResolution(resolver);
+		Payment first = new Payment("p1", PaymentStatus.CASH, 1000, PAID_ON);
+		Payment second = new Payment("p2", PaymentStatus.CARD, 700, PAID_ON);
+
+		forkAndResolve(at, adds(first), booking -> booking.setEMail("neu@example.org"));
+		edit(at.resolver(), adds(second));
+		overtake(at, booking -> booking.setComment("Fenster"));
+
+		assertPaymentsEverywhere(List.of(first, second), at.resolver(), at.other());
+	}
+
+	/** Der andere Rechner kennt die Zahlung, ändert etwas anderes und behält sie: Sie bleibt. */
+	@ParameterizedTest(name = "löst auf: {0}")
+	@ValueSource(strings = { "a", "b" })
+	void keptPaymentStaysAfterALostResolution(String resolver) throws IOException {
+		LostResolution at = lostResolution(resolver);
+		Payment known = new Payment("p1", PaymentStatus.CASH, 1000, PAID_ON);
+		Payment added = new Payment("p2", PaymentStatus.CARD, 700, PAID_ON);
+		edit(at.resolver(), adds(known));
+		untilQuiet(at.resolver(), at.other());
+		assertEquals(List.of(known), at.other().seat(0).getPayments(), "der andere Rechner kennt sie");
+
+		forkAndResolve(at, booking -> booking.setEMail("neu@example.org"), adds(added));
+		overtake(at, booking -> booking.setComment("Fenster"));
+
+		assertPaymentsEverywhere(List.of(known, added), at.resolver(), at.other());
+	}
+
+	/** Entfernt gegen geändert, beide kannten die Zahlung: Sie ist entfernt, der Vermerk trägt die geänderte Fassung. */
+	@ParameterizedTest(name = "löst auf: {0}")
+	@ValueSource(strings = { "a", "b" })
+	void changedPaymentAgainstItsRemovalIsNoted(String resolver) throws IOException {
+		LostResolution at = lostResolution(resolver);
+		Payment known = new Payment("p1", PaymentStatus.CASH, 1000, PAID_ON);
+		edit(at.resolver(), adds(known));
+		untilQuiet(at.resolver(), at.other());
+
+		forkAndResolve(at, booking -> Payments.change(booking, "p1", PaymentStatus.CASH, 1200, PAID_ON), removes(known));
+		overtake(at, booking -> booking.setComment("Fenster"));
+
+		assertConverged(at.resolver(), at.other());
+		assertEquals(List.of(), at.other().seat(0).getPayments());
+		ConflictNote note = assertOnlyOpen(at.resolver(), ConflictNote.Kind.FIELDS, seatUnit(at.resolver(), 0));
+		assertEquals(List.of("payment:p1"), note.fields().stream().map(ConflictNote.FieldConflict::group).toList());
+		assertEquals(1200, note.fields().get(0).mine().at("/payments/0/amount").asInt());
+	}
+
+	/** Der auflösende Rechner ändert die Zahlung auf seiner Auflösung, der andere entfernt sie: Sie verschwindet nicht. */
+	@ParameterizedTest(name = "löst auf: {0}")
+	@ValueSource(strings = { "a", "b" })
+	void paymentChangedOnTheLostResolutionStays(String resolver) throws IOException {
+		LostResolution at = lostResolution(resolver);
+		Payment payment = new Payment("p1", PaymentStatus.CARD, 500, PAID_ON);
+
+		forkAndResolve(at, booking -> booking.setEMail("neu@example.org"), adds(payment));
+		edit(at.resolver(), booking -> Payments.change(booking, "p1", PaymentStatus.CARD, 700, PAID_ON));
+		overtake(at, removes(payment));
+
+		assertPaymentsEverywhere(List.of(new Payment("p1", PaymentStatus.CARD, 700, PAID_ON)), at.resolver(), at.other());
+	}
+
+	// <-- Eine Auflösung verliert, während der andere Rechner weiterarbeitet
+
 	/**
 	 * A löscht die Vorstellung, B verkauft darin gleichzeitig einen Platz: Nichts gabelt, der Verkauf bleibt im Speicher, und
 	 * B hat die Elternlöschung als offenen Konflikt.
@@ -2368,7 +2625,7 @@ class ConflictScenarioTest {
 		assertTrue(BookingSync.assign(b.friday(), b.plan(), bMia, b.plan().getSeats().get(1)));
 		bMia.setComment("Fenster");
 		b.repository.saveEvent(b.event);
-		mia.setPaymentStatus(PaymentStatus.CARD);
+		TestPayments.pay(mia, PaymentStatus.CARD);
 		a.seat(1).setLastName("Tom");
 		a.repository.saveEvent(a.event);
 		a.tick();
@@ -2382,7 +2639,7 @@ class ConflictScenarioTest {
 		assertEquals(Set.of(miaUnit), carriers(a, miaId), "Mia lebt genau einmal");
 		UnitSnapshot kept = a.eventState().get(miaUnit);
 		assertWithoutPlace(kept, "Mia");
-		assertEquals("CARD", kept.payload().get("paymentStatus").asText(), "A's Änderung");
+		assertEquals("CARD", kept.payload().at("/payments/0/method").asText(), "A's Änderung");
 		assertEquals("Fenster", kept.payload().get("comment").asText(), "B's Änderung beim Zuweisen");
 		// KARV-93: der Vermerk steht an der gegabelten Quelle
 		assertDoubleSale(b, miaUnit, miaUnit);
@@ -2587,7 +2844,7 @@ class ConflictScenarioTest {
 		assertEquals(1, b.sync.unitState(seat).lost().size(), "B hat Sitz 1 verloren, die Strecke wartet auf A's Liste");
 		assertTrue(b.sync.unitState(miaUnit).current().deleted(), "B's Löschung von _Mia gilt");
 
-		mia.setPaymentStatus(PaymentStatus.CARD);
+		TestPayments.pay(mia, PaymentStatus.CARD);
 		a.repository.saveEvent(a.event);
 		for (int round = 0; round < 3; round++) {
 			clock.advance(ROUND);
@@ -2609,7 +2866,7 @@ class ConflictScenarioTest {
 		UnitSnapshot kept = a.eventState().get(miaUnit);
 		assertWithoutPlace(kept, "Mia");
 		assertEquals("Fenster", kept.payload().get("comment").asText(), "B's Änderung beim Zuweisen");
-		assertEquals("CARD", kept.payload().get("paymentStatus").asText(), "A's Änderung bleibt");
+		assertEquals("CARD", kept.payload().at("/payments/0/method").asText(), "A's Änderung bleibt");
 		assertDoubleSale(b, miaUnit, miaUnit);
 		assertEquals(List.of(), a.open(), "A's Änderung weicht nicht");
 		assertModelShowsDoubleSale(a, 1, "Tom", miaId, "Mia");
@@ -2761,7 +3018,7 @@ class ConflictScenarioTest {
 			UnitSnapshot kept = a.eventState().get(miaUnit);
 			assertWithoutPlace(kept, "Mia");
 			assertEquals("Fenster", kept.payload().get("comment").asText(), "B's Änderung beim Zuweisen");
-			assertEquals("CARD", kept.payload().get("paymentStatus").asText(), "A's Änderung");
+			assertEquals("CARD", kept.payload().at("/payments/0/method").asText(), "A's Änderung");
 		} else {
 			assertEquals(Set.of(), carriers(a, miaId), "Mia bleibt storniert");
 		}
@@ -2795,7 +3052,7 @@ class ConflictScenarioTest {
 			assertEquals(Set.of(miaUnit), carriers(a, miaId), "Mia lebt genau einmal, ohne Platz");
 			UnitSnapshot kept = a.eventState().get(miaUnit);
 			assertEquals("Fenster2", kept.payload().get("comment").asText(), "Bs Bearbeitung der Wiederbelebung");
-			assertEquals("CARD", kept.payload().get("paymentStatus").asText(), "A's Änderung");
+			assertEquals("CARD", kept.payload().at("/payments/0/method").asText(), "A's Änderung");
 			assertEquals(ConflictNote.Kind.DOUBLE_SALE, open.get(0).note().kind());
 		} else {
 			assertEquals(Set.of(), carriers(a, miaId), "Mia bleibt storniert");
@@ -2834,7 +3091,7 @@ class ConflictScenarioTest {
 		b.repository.saveEvent(b.event);
 		localTick(b);
 		if (action.equals("EDIT")) {
-			mia.setPaymentStatus(PaymentStatus.CARD);
+			TestPayments.pay(mia, PaymentStatus.CARD);
 		} else {
 			a.friday().getBookings().remove(mia);
 		}
@@ -3272,7 +3529,7 @@ class ConflictScenarioTest {
 		assertFalse(a.sync.unitState(seat).contentLocked());
 		Booking back = a.seat(0);
 		assertEquals("Müller", back.getLastName());
-		assertEquals(PaymentStatus.CASH, back.getPaymentStatus());
+		assertEquals(List.of(PaymentStatus.CASH), back.getPaymentMethods());
 		assertTrue(back.isTaken(), "der Sitz ist belegt");
 		assertEquals(Set.of(), a.repository.lockedSeatIds(a.event.getId(), a.friday().getId()));
 		assertSettled(a);

@@ -14,8 +14,13 @@
 - Beim Wiederherstellen eines Events bleiben die Kassen, wie sie sind: Was gezählt wurde, bleibt
   gezählt. Die Rückfrage nennt die Beträge, die seit dem gewählten Stand gezählt wurden; zeigt der
   Kassenabgleich danach eine Differenz, sind Verkäufe nachzutragen.
-- Ein Event, in dem eine Kasse gespeichert ist, lässt sich an Rechnern mit Version 1.1 nicht mehr
-  öffnen. Am selben gemeinsamen Ordner darf kein Rechner mehr mit Version 1.0.x arbeiten.
+- Eine Buchung kann mehrere Zahlungen haben, etwa einen Teil bar und einen Teil mit Karte, und
+  Erstattungen. Im Dialog „Sitz verkaufen…“ lassen sie sich einzeln erfassen, für mehrere Sitze
+  auch gemeinsam; der Dialog zeigt dann, welcher Sitz wie viel bekommt. In der Kartentabelle nennt
+  die neue Spalte „Stand“, was noch offen oder zu erstatten ist. Rot ist ein Sitz erst, wenn er
+  ganz bezahlt ist.
+- Ein Event, in dem mit Version 1.2 gespeichert wurde, lässt sich an Rechnern mit Version 1.1 nicht
+  mehr öffnen. Am selben gemeinsamen Ordner darf kein Rechner mehr mit Version 1.0.x arbeiten.
 - Buchungen lassen sich im Bearbeitungsmodus auf andere Plätze derselben Vorstellung verschieben
   oder mit anderen tauschen, auch mehrere auf einmal: Rechtsklick auf die Buchung, dann
   „Buchung verschieben…“.
@@ -23,6 +28,15 @@
 ### Verbessert
 - Die Saalansicht öffnet schneller, auch beim ersten Mal nach dem Start. Auch der Wechsel zwischen
   den Ansichten des Programms geht etwas zügiger.
+- Weicht bei einer bezahlten Buchung der gezahlte Betrag vom Preis ab, ist der Sitz jetzt gelb
+  statt rot, mit „Noch … offen“ oder „… zu erstatten“, und zählt nicht mehr als bezahlt. Soll und
+  Einnahmen bleiben gleich.
+- Eine reservierte Karte für 0 € ohne Zahlungsart ist jetzt rot, heißt „Freikarte“ und zählt als
+  bezahlt.
+- Im Kassenabgleich zählt „Anzahl Karten“ eine geteilt bezahlte Karte bei jeder ihrer
+  Zahlungsarten, in der Zeile „Gesamt“ aber nur einmal.
+- Die Zahlungsart lässt sich nicht mehr für mehrere Sitze auf einmal umstellen, nur noch am
+  einzelnen Sitz. Die Spalte „Zahlungsstatus“ heißt jetzt „Zahlungsart“.
 
 ## 1.1.2
 

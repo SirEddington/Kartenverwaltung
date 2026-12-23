@@ -2120,7 +2120,7 @@ class StoreEventRepositoryForeignTest {
 
 		Booking back = seat(friday, 0);
 		assertEquals("Müller", back.getLastName());
-		assertEquals(PaymentStatus.CASH, back.getPaymentStatus());
+		assertEquals(List.of(PaymentStatus.CASH), back.getPaymentMethods());
 		assertTrue(back.isTaken(), "der Sitz ist belegt");
 		assertEquals(List.of(), result.warnings());
 		assertEquals(UnitState.Status.OK, mine.knownUnit(unit).status());

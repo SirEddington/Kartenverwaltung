@@ -11,6 +11,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.concurrent.ConcurrentHashMap;
@@ -32,7 +33,9 @@ import de.eltviller_carneval_verein.karten.model.CashRegister;
 import de.eltviller_carneval_verein.karten.model.CashRegister.Kind;
 import de.eltviller_carneval_verein.karten.model.Event;
 import de.eltviller_carneval_verein.karten.model.Hall;
+import de.eltviller_carneval_verein.karten.model.Payments;
 import de.eltviller_carneval_verein.karten.model.Presentation;
+import de.eltviller_carneval_verein.karten.model.Requires;
 import de.eltviller_carneval_verein.karten.repository.UnitMapper.Assembly;
 import de.eltviller_carneval_verein.karten.store.ChainStep;
 import de.eltviller_carneval_verein.karten.store.ConflictInput;
@@ -587,6 +590,10 @@ public class StoreEventRepository implements EventRepository {
 	 * den bewahrten unbekannten Feldern). Bei einer bekannten Eigenschaft heißt {@code null} wie bisher: Wert des Modells für
 	 * "nicht gesetzt".
 	 *
+	 * <p>
+	 * Ändert sich dabei der geltende Preis einer Buchung, behält eine Zahlung ohne Betrag den bisherigen Preis als Betrag
+	 * ({@link Payments#keepAmountlessAtPrice}); Zahlungen, die {@code fields} selbst nennt, bleiben, wie sie dort stehen.
+	 *
 	 * @param fields die Felder mit JSON-Feldnamen, wie {@link UnitMapper#normalize} sie schreibt
 	 * @throws IllegalStateException wenn die Einheit im Modell fehlt oder das Ergebnis sich nicht lesen lässt; das Modell ist
 	 *                               dann unverändert
@@ -605,7 +612,15 @@ public class StoreEventRepository implements EventRepository {
 		});
 		try {
 			switch (unit.type()) {
-			case BOOKING -> ((Booking) model).copyFrom(MAPPER.treeToValue(merged, Booking.class));
+			case BOOKING -> {
+				Booking booking = (Booking) model;
+				int previousPrice = booking.getEffectivePrice();
+				booking.copyFrom(MAPPER.treeToValue(BookingPayments.upgraded(merged), Booking.class));
+				if (!fields.has(BookingPayments.PAYMENTS)) {
+					// Zahlungen aus fields gehören zu deren Preis, etwa beim Zurücksetzen (restoreFields)
+					Payments.keepAmountlessAtPrice(booking, previousPrice);
+				}
+			}
 			case EVENT -> ((Event) model).copyFrom(MAPPER.treeToValue(merged, Event.class));
 			case PRESENTATION -> {
 				Presentation presentation = (Presentation) model;
@@ -631,8 +646,12 @@ public class StoreEventRepository implements EventRepository {
 	 * Wie {@link #applyFields}, für eine ganze Feldgruppe ({@link FieldGroups}): Felder der Gruppe, die {@code values} nicht
 	 * nennt, werden geleert, damit die Gruppe genau den Stand von {@code values} hat. Ein unbekannter Gruppenname gilt als
 	 * Name eines einzelnen Feldes. Nur im JavaFX-Thread aufrufen; der Aufrufer speichert danach oder setzt das Modell zurück.
+	 * <p>
+	 * Die Gruppe einer einzelnen Zahlung ({@code payment:<id>}, KARV-199) setzt nur diese Zahlung der Buchung; die übrigen
+	 * bleiben ({@link BookingPayments#withPayment}).
 	 *
-	 * @param values die Gruppe als JSON-Ausschnitt, wie ihn der Konfliktvermerk trägt
+	 * @param values die Gruppe als JSON-Ausschnitt, wie ihn {@link BookingPayments#conflictsOf} zum Konfliktvermerk liefert
+	 * @throws IllegalStateException wie {@link #applyFields}, auch wenn der Ausschnitt die Zahlung nicht enthält
 	 */
 	public void applyGroup(UnitKey unit, String group, ObjectNode values) {
 		Map<String, List<String>> groups = switch (unit.type()) {
@@ -642,6 +661,11 @@ public class StoreEventRepository implements EventRepository {
 		case CASH_REGISTER -> FieldGroups.cashRegister();
 		case HALL -> throw new IllegalArgumentException("Eine Halle hat keine Feldgruppen im Event.");
 		};
+		Optional<String> paymentId = unit.type() == UnitType.BOOKING ? FieldGroups.paymentIdOf(group) : Optional.empty();
+		if (paymentId.isPresent()) {
+			applyFields(unit, BookingPayments.withPayment(UnitMapper.normalize(requireEventModel(unit)), paymentId.get(), values));
+			return;
+		}
 		ObjectNode fields = values.deepCopy();
 		for (String field : groups.getOrDefault(group, List.of(group))) {
 			if (!fields.has(field)) {
@@ -698,10 +722,13 @@ public class StoreEventRepository implements EventRepository {
 		});
 	}
 
-	/** Liest den Inhalt einer Buchungs-Version als neues Objekt; {@code null}, wenn er sich nicht lesen lässt. */
+	/**
+	 * Liest den Inhalt einer Buchungs-Version als neues Objekt, eine Version aus v1.1 umgewandelt (KARV-199);
+	 * {@code null}, wenn er sich nicht lesen lässt.
+	 */
 	public Booking readBooking(ObjectNode payload) {
 		try {
-			return MAPPER.treeToValue(payload, Booking.class);
+			return MAPPER.treeToValue(BookingPayments.upgraded(payload), Booking.class);
 		} catch (JsonProcessingException | RuntimeException e) {
 			LOG.warning("Der Inhalt einer Buchung lässt sich nicht lesen: " + StoreMessages.describe(e).lines().findFirst().orElse(""));
 			return null;
@@ -857,9 +884,10 @@ public class StoreEventRepository implements EventRepository {
 	}
 
 	/**
-	 * Ob der Kopf des Events im Versionsspeicher das Merkmal der Kassen trägt ({@link HeadRequires#carries}); bei einem
-	 * gelöschten Kopf sein letzter nicht gelöschter Stand. Nur dafür wird die Kette gelesen (selten: beim Wiederherstellen);
-	 * lässt sie sich nicht lesen, gilt das Merkmal als gesetzt (die vorsichtige Richtung).
+	 * Ob der Kopf des Events im Versionsspeicher das Merkmal der Kassen trägt ({@link HeadRequires#carries}; ein Kopf nur
+	 * mit {@code payments} trägt es nicht); bei einem gelöschten Kopf sein letzter nicht gelöschter Stand. Nur dafür wird
+	 * die Kette gelesen (selten: beim Wiederherstellen); lässt sie sich nicht lesen, gilt das Merkmal als gesetzt (die
+	 * vorsichtige Richtung).
 	 */
 	private boolean headCarriesRequires(String eventId) {
 		UnitKey head = UnitKey.event(eventId);
@@ -868,11 +896,11 @@ public class StoreEventRepository implements EventRepository {
 			return false;
 		}
 		if (!state.deleted()) {
-			return HeadRequires.carries(state.payload());
+			return HeadRequires.carries(state.payload(), Requires.CASH_REGISTERS);
 		}
 		try {
 			Version last = sync.unitState(head).lastLive();
-			return last != null && HeadRequires.carries(last.payload());
+			return last != null && HeadRequires.carries(last.payload(), Requires.CASH_REGISTERS);
 		} catch (IOException e) {
 			LOG.log(Level.WARNING, "Der letzte Stand von " + head.relativePath() + " ließ sich nicht lesen", e);
 			return true;

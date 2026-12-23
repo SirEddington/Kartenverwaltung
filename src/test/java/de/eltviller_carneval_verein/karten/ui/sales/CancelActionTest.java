@@ -10,8 +10,10 @@ import org.junit.jupiter.api.Test;
 
 import de.eltviller_carneval_verein.karten.model.Booking;
 import de.eltviller_carneval_verein.karten.model.Event;
+import de.eltviller_carneval_verein.karten.model.Payment;
 import de.eltviller_carneval_verein.karten.model.PaymentStatus;
 import de.eltviller_carneval_verein.karten.model.Presentation;
+import de.eltviller_carneval_verein.karten.model.TestPayments;
 
 /** Texte und Sperre des Menüpunkts "Stornieren" (KARV-121). */
 class CancelActionTest {
@@ -63,16 +65,15 @@ class CancelActionTest {
 		presentation.changePrice(2000);
 		Booking reserved = seat(1, null, "Müller");
 		Booking paid = seat(2, null, "Meier");
-		paid.setPaymentStatus(PaymentStatus.CASH);
+		TestPayments.pay(paid, PaymentStatus.CASH);
 		Booking collected = seat(3, null, "Schulz");
-		collected.setPaymentStatus(PaymentStatus.CARD);
-		collected.setPaidAmount(2500);
+		TestPayments.add(collected, PaymentStatus.CARD, 2500, null);
 		collected.setCollected(true);
 		Booking empty = seat(4, null, null);
 
 		assertEquals("3 Buchungen stornieren?\n"
 				+ "Name, Zahlung und Kommentar werden gelöscht, die Plätze sind wieder frei. Zurück nur über die Sicherungen des Events.\n"
-				+ "Davon 2 bezahlt (zusammen 45,00 €) und 1 abgeholt – an die Rückzahlung denken.",
+				+ "Davon 2 mit Zahlungen (zusammen 45,00 €) und 1 abgeholt – an die Rückzahlung denken.",
 				CancelAction.question(List.of(reserved, paid, collected, empty)));
 	}
 
@@ -80,12 +81,42 @@ class CancelActionTest {
 	void paymentHintForASingleBooking() {
 		presentation.changePrice(2000);
 		Booking paid = seat(1, null, "Meier");
-		paid.setPaymentStatus(PaymentStatus.CASH);
+		TestPayments.pay(paid, PaymentStatus.CASH);
 		Booking collectedOnly = seat(2, null, "Schulz");
 		collectedOnly.setCollected(true);
 
-		assertEquals("Die Buchung ist bezahlt (20,00 €) – an die Rückzahlung denken.", CancelAction.paymentHint(List.of(paid)));
+		assertEquals("Die Buchung hat Zahlungen (20,00 €) – an die Rückzahlung denken.", CancelAction.paymentHint(List.of(paid)));
 		assertEquals("Die Buchung ist abgeholt.", CancelAction.paymentHint(List.of(collectedOnly)));
 		assertEquals("", CancelAction.paymentHint(List.of(seat(3, null, "Becker"))));
+
+		paid.setCollected(true);
+		assertEquals("Die Buchung hat Zahlungen (20,00 €) und ist abgeholt – an die Rückzahlung denken.",
+				CancelAction.paymentHint(List.of(paid)));
+	}
+
+	/** Eine teilweise bezahlte Buchung löst den Hinweis aus, denn der Storno löscht ihre Zahlungen (KARV-199). */
+	@Test
+	void partialPaymentShowsHint() {
+		presentation.changePrice(2000);
+		Booking partial = seat(1, null, "Meier");
+		partial.setPayments(List.of(new Payment(null, PaymentStatus.CASH, 500, null)));
+		Booking reserved = seat(2, null, "Schulz");
+
+		assertEquals("Die Buchung hat Zahlungen (5,00 €) – an die Rückzahlung denken.", CancelAction.paymentHint(List.of(partial)));
+		assertEquals("Davon 1 mit Zahlungen (zusammen 5,00 €) – an die Rückzahlung denken.",
+				CancelAction.paymentHint(List.of(partial, reserved)));
+		reserved.setCollected(true);
+		assertEquals("Davon 1 mit Zahlungen (zusammen 5,00 €) und 1 abgeholt – an die Rückzahlung denken.",
+				CancelAction.paymentHint(List.of(partial, reserved)));
+		partial.setPayments(List.of());
+		assertEquals("Davon 1 abgeholt.", CancelAction.paymentHint(List.of(partial, reserved)));
+	}
+
+	@Test
+	void freeTicketShowsNoHint() {
+		Booking free = seat(1, null, "Meier");
+
+		assertTrue(free.isFreeTicket());
+		assertEquals("", CancelAction.paymentHint(List.of(free)));
 	}
 }

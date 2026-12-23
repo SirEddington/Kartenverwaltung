@@ -2,13 +2,11 @@ package de.eltviller_carneval_verein.karten.ui;
 
 import java.io.IOException;
 import java.util.HashMap;
-import java.util.HashSet;
-import java.util.LinkedHashSet;
 import java.util.Map;
-import java.util.Set;
 import java.util.function.Function;
 import java.util.logging.Level;
 import java.util.logging.Logger;
+import java.util.stream.Collectors;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 
@@ -30,9 +28,9 @@ import de.eltviller_carneval_verein.karten.validation.ValidationResult;
  *
  * <p>
  * Die Fußzeile ändert sich nur, wenn sich die <strong>Menge der Beanstandungen</strong> gegenüber dem Zustand
- * davor geändert hat: bestehende Meldungen werden nicht ständig wiederholt, und Altlasten, die schon beim Laden da
- * waren (z. B. alte Dateien ohne Datum), melden sich erst beim Speichern. Neue Beanstandungen erscheinen, nicht
- * mehr vorhandene verschwinden.
+ * davor geändert hat, auch die Anzahl gleicher ({@link #counted}): bestehende Meldungen werden nicht ständig
+ * wiederholt, und Altlasten, die schon beim Laden da waren (z. B. alte Dateien ohne Datum), melden sich erst beim
+ * Speichern. Neue Beanstandungen erscheinen, nicht mehr vorhandene verschwinden.
  *
  * <p>
  * Das Speichern bleibt unabhängig davon durch den {@link EventSaver} geschützt; die Live-Prüfung ist nur Komfort.
@@ -50,8 +48,8 @@ public final class LiveValidator<T> implements ChangeTracker.Listener<T> {
 		void clear();
 	}
 
-	/** Die Beanstandungen eines Zustands, erkannt an dessen Hash. */
-	private record Evaluated(String hash, Set<ValidationIssue> issues) {
+	/** Die Beanstandungen eines Zustands mit ihrer Anzahl ({@link #counted}), erkannt an dessen Hash. */
+	private record Evaluated(String hash, Map<ValidationIssue, Long> issues) {
 	}
 
 	private final Class<T> type;
@@ -100,10 +98,10 @@ public final class LiveValidator<T> implements ChangeTracker.Listener<T> {
 
 	@Override
 	public void onChanged(T entity, Snapshot before, Snapshot after) {
-		Set<ValidationIssue> previous = issuesBefore(entity, before);
+		Map<ValidationIssue, Long> previous = issuesBefore(entity, before);
 
 		ValidationResult result = validator.apply(entity);
-		Set<ValidationIssue> current = new LinkedHashSet<>(result.getIssues());
+		Map<ValidationIssue, Long> current = counted(result);
 		evaluated.put(idOf.apply(entity), new Evaluated(after.hash(), current));
 
 		if (current.equals(previous)) {
@@ -116,19 +114,27 @@ public final class LiveValidator<T> implements ChangeTracker.Listener<T> {
 		}
 	}
 
+	/**
+	 * Wie oft es jede Beanstandung gibt: Zwei Zahlungen einer Buchung können dieselbe Meldung geben (KARV-199), und die
+	 * Fußzeile zählt beide. Die Reihenfolge zählt nicht, sie folgt nur der der Buchungen und Zahlungen.
+	 */
+	private static Map<ValidationIssue, Long> counted(ValidationResult result) {
+		return result.getIssues().stream().collect(Collectors.groupingBy(Function.identity(), Collectors.counting()));
+	}
+
 	/** Die Beanstandungen im Zustand davor: aus dem Merkzettel, sonst aus den Bytes des Snapshots gelesen. */
-	private Set<ValidationIssue> issuesBefore(T entity, Snapshot before) {
+	private Map<ValidationIssue, Long> issuesBefore(T entity, Snapshot before) {
 		Evaluated known = evaluated.get(idOf.apply(entity));
 		if (known != null && known.hash().equals(before.hash())) {
 			return known.issues();
 		}
 		try {
 			T earlier = MAPPER.readValue(before.bytes(), type);
-			return new HashSet<>(validator.apply(earlier).getIssues());
+			return counted(validator.apply(earlier));
 		} catch (IOException e) {
 			// Ohne den früheren Zustand gilt "es gab nichts": im Zweifel lieber eine Meldung zu viel
 			LOG.log(Level.WARNING, "Früherer Zustand konnte nicht gelesen werden: " + entity, e);
-			return Set.of();
+			return Map.of();
 		}
 	}
 }

@@ -39,8 +39,11 @@ import de.eltviller_carneval_verein.karten.model.CashRegister;
 import de.eltviller_carneval_verein.karten.model.CashRegisters;
 import de.eltviller_carneval_verein.karten.model.Event;
 import de.eltviller_carneval_verein.karten.model.Hall;
+import de.eltviller_carneval_verein.karten.model.Payment;
 import de.eltviller_carneval_verein.karten.model.PaymentStatus;
 import de.eltviller_carneval_verein.karten.model.Presentation;
+import de.eltviller_carneval_verein.karten.model.Requires;
+import de.eltviller_carneval_verein.karten.model.TestPayments;
 import de.eltviller_carneval_verein.karten.repository.UnitMapper.Assembly;
 import de.eltviller_carneval_verein.karten.repository.UnitMapper.UnitPayload;
 import de.eltviller_carneval_verein.karten.store.Change;
@@ -117,10 +120,9 @@ class UnitMapperTest {
 		paid.setEMail("anna@example.de");
 		paid.setComment("Rollator");
 		paid.setPrice(1800);
-		paid.setPaymentStatus(PaymentStatus.CARD);
+		TestPayments.add(paid, Payment.V1_ID, PaymentStatus.CARD, null, LocalDate.of(2026, 10, 2));
 		paid.setCollected(true);
 		paid.setReservationDate(LocalDate.of(2026, 10, 1));
-		paid.setPaymentDate(LocalDate.of(2026, 10, 2));
 		paid.setCollectionDate(LocalDate.of(2027, 2, 5));
 		paid.setCategory("Premium");
 		paid.setWheelchairAccessible(true);
@@ -501,7 +503,7 @@ class UnitMapperTest {
 		assertEquals("2027-02-05", presentation.get("date").asText());
 		assertEquals("19:30:00", presentation.get("time").asText());
 		assertTrue(presentation.get("price").isInt());
-		assertEquals("CARD", presentation.get("bookings").get(0).get("paymentStatus").asText());
+		assertEquals("CARD", presentation.get("bookings").get(0).at("/payments/0/method").asText());
 	}
 
 	@Test
@@ -1209,12 +1211,19 @@ class UnitMapperTest {
 
 	// changes -->
 
-	/** Jede Einheit mit einer eigenen Version, damit sich die Vorgänger in den Changes unterscheiden lassen. */
+	/**
+	 * Jede Einheit mit einer eigenen Version, damit sich die Vorgänger in den Changes unterscheiden lassen. Der Kopf trägt
+	 * {@code payments}, wie ihn ein Speichervorgang dieser Version schreibt (KARV-199): Sonst schriebe jede Änderung im
+	 * Event den Kopf mit.
+	 */
 	private static Map<UnitKey, UnitSnapshot> baseline(List<UnitPayload> parts) {
 		Map<UnitKey, UnitSnapshot> baseline = new HashMap<>();
 		int counter = 1;
 		for (UnitPayload part : parts) {
-			baseline.put(part.unit(), Snapshots.snapshot(part.unit(), versionOf(counter++), Status.OK, false, part.payload()));
+			ObjectNode payload = part.unit().type() == UnitType.EVENT
+					? Requires.with(part.payload(), Requires.PAYMENTS, true)
+					: part.payload();
+			baseline.put(part.unit(), Snapshots.snapshot(part.unit(), versionOf(counter++), Status.OK, false, payload));
 		}
 		return baseline;
 	}
@@ -2281,4 +2290,112 @@ class UnitMapperTest {
 	}
 
 	// <-- Umzüge
+
+	// Zahlungen (KARV-199) -->
+	/** Eine Buchung aus v1.1 liest sich als eine Zahlung mit der festen Kennung "v1"; ohne paidAmount ohne Betrag. */
+	@Test
+	void oldBookingReadsAsOnePayment() throws IOException {
+		UnitKey unit = UnitKey.booking("e1", "p1", "seat-a1");
+		ObjectNode payload = (ObjectNode) MAPPER.readTree(
+				"{\"id\":\"b1\",\"seatId\":\"seat-a1\",\"lastName\":\"Müller\",\"paymentStatus\":\"CASH\",\"paidAmount\":null}");
+		ObjectNode stored = payload.deepCopy();
+
+		Booking booking = UnitMapper.readUnit(Snapshots.snapshot(unit, VERSION, Status.OK, false, payload), Booking.class);
+
+		assertEquals(1, booking.getPayments().size());
+		Payment payment = booking.getPayments().get(0);
+		assertEquals(Payment.V1_ID, payment.getId());
+		assertEquals(PaymentStatus.CASH, payment.getMethod());
+		assertNull(payment.getAmount());
+		assertNull(payment.getDate());
+		assertTrue(booking.getUnknown().isEmpty(), booking.getUnknown().asMap().toString());
+		assertEquals(stored, payload, "der gespeicherte Inhalt bleibt unverändert");
+	}
+
+	/** "paymentStatus":"NONE", das v1.1 an jede Buchung mit Daten schreibt, ergibt keine Zahlung und keine Daten. */
+	@Test
+	void oldBookingWithoutPaymentReadsWithoutData() throws IOException {
+		UnitKey unit = UnitKey.booking("e1", "p1", "seat-a1");
+		ObjectNode payload = (ObjectNode) MAPPER.readTree("{\"id\":\"b1\",\"seatId\":\"seat-a1\",\"paymentStatus\":\"NONE\"}");
+
+		Booking booking = UnitMapper.readUnit(Snapshots.snapshot(unit, VERSION, Status.OK, false, payload), Booking.class);
+
+		assertEquals(List.of(), booking.getPayments());
+		assertFalse(booking.hasData());
+	}
+
+	/**
+	 * Jede Buchung, die 1.2 schreibt, trägt {@code "requires":["payments"]}, mit und ohne Zahlung; Kopf und Vorstellung
+	 * bekommen es beim Zerlegen nicht (das Merkmal am Kopf leitet {@link HeadRequires} ab).
+	 */
+	@Test
+	void everyWrittenBookingCarriesRequires() {
+		Event event = simpleEvent();
+		Booking paid = event.getPresentations().get(0).getBookings().get(0);
+		paid.setPayments(List.of(new Payment("z1", PaymentStatus.CASH, 1500, LocalDate.of(2026, 12, 14))));
+		List<UnitPayload> parts = decompose(event);
+
+		for (UnitPayload part : parts) {
+			assertEquals(part.unit().type() == UnitType.BOOKING ? "[\"payments\"]" : "",
+					part.payload().path("requires").toString(), part.unit().relativePath());
+		}
+		assertEquals("z1", partOf(parts, bookingKey(event, 0, "seat-a1")).payload().at("/payments/0/id").asText());
+		assertTrue(paid.getUnknown().isEmpty(), "das Merkmal steht nicht im Modell");
+
+		// ein Verkauf und ein geänderter Bestand: geschrieben mit requires
+		Map<UnitKey, UnitSnapshot> baseline = baseline(parts);
+		booking(event.getPresentations().get(1), "seat-b7", "B", 2, 7, "Neu");
+		paid.setComment("Rollator");
+		List<Change> changes = changes(baseline, shown(baseline), decompose(event));
+		List<Change> bookings = changes.stream().filter(change -> change.unit().type() == UnitType.BOOKING).toList();
+		assertEquals(List.of(bookingKey(event, 0, "seat-a1"), bookingKey(event, 1, "seat-b7")),
+				bookings.stream().map(Change::unit).toList());
+		for (Change change : bookings) {
+			assertEquals("[\"payments\"]", change.payload().get("requires").toString(), change.unit().relativePath());
+		}
+	}
+
+	/**
+	 * Eine Buchung aus v1.1 ({@code "paymentStatus":"NONE"}, auch eine bezahlte mit {@code paidAmount}) und ein Kopf ohne
+	 * Merkmal, unverändert geladen: Das Speichern schreibt nichts. Der Vergleich behandelt {@code requires} an der Buchung auf
+	 * beiden Seiten gleich, roh wie im Rundlauf.
+	 */
+	@Test
+	void unchangedOldBookingIsNotWritten() {
+		Event event = simpleEvent();
+		List<UnitPayload> parts = decompose(event);
+		Map<UnitKey, UnitSnapshot> baseline = new HashMap<>();
+		int counter = 1;
+		for (UnitPayload part : parts) {
+			ObjectNode stored = part.payload().deepCopy();
+			if (part.unit().type() == UnitType.BOOKING) {
+				// so, wie v1.1 die Buchung schrieb: ohne requires und Liste, mit dem alten Zahlstatus
+				stored.remove("requires");
+				stored.remove("payments");
+				stored.put("paymentStatus", "NONE");
+			}
+			put(baseline, Snapshots.snapshot(part.unit(), versionOf(counter++), Status.OK, false, stored));
+		}
+		ObjectNode paid = baseline.get(bookingKey(event, 0, "seat-a3")).payload();
+		paid.put("paymentStatus", "CASH");
+		paid.put("paidAmount", 1500);
+		paid.put("paymentDate", "2026-12-01");
+
+		Event loaded = UnitMapper.assembleEvents(new ArrayList<>(baseline.values())).items().get(0);
+		Booking meier = loaded.getPresentations().get(0).getBookings().stream()
+				.filter(b -> "Meier".equals(b.getLastName())).findFirst().orElseThrow();
+		assertEquals(List.of(new Payment(Payment.V1_ID, PaymentStatus.CASH, 1500, LocalDate.of(2026, 12, 1))),
+				meier.getPayments());
+
+		assertEquals(List.of(), changes(baseline, shown(baseline), decompose(loaded)));
+		for (UnitSnapshot snapshot : baseline.values()) {
+			if (snapshot.unit().type() == UnitType.BOOKING) {
+				assertTrue(UnitMapper.sameAsModel(partOf(decompose(loaded), snapshot.unit()).payload(), snapshot),
+						snapshot.unit().relativePath());
+				assertEquals("[\"payments\"]", UnitMapper.comparable(snapshot).get("requires").toString(),
+						"der Rundlauf trägt das Merkmal wie das Modell");
+			}
+		}
+	}
+	// <-- Zahlungen
 }

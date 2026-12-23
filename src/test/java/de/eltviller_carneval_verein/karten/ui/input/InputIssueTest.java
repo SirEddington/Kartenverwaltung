@@ -35,8 +35,27 @@ class InputIssueTest {
 	}
 
 	@Test
-	void thereAreOnlyThreeInputCodes() {
+	void zeroAmountNamesTheField() {
+		ValidationIssue issue = InputIssue.ZERO_AMOUNT.toIssue("Bezahlt von Tisch 4, Sitz 2", "0,00");
+
+		assertEquals("INP-005", issue.code());
+		assertEquals(Severity.ERROR, issue.severity());
+		assertEquals("Bezahlt von Tisch 4, Sitz 2: Der Betrag darf nicht 0 sein.", issue.message());
+	}
+
+	@Test
+	void negativeAmountNamesTheWayToRefund() {
+		ValidationIssue issue = InputIssue.NEGATIVE_AMOUNT.toIssue("Betrag von 4 Sitzen");
+
+		assertEquals("INP-006", issue.code());
+		assertEquals(Severity.ERROR, issue.severity());
+		assertEquals("Betrag von 4 Sitzen: Der Betrag muss größer als 0 sein, eine Erstattung geht nur im Dialog eines einzelnen Sitzes.",
+				issue.message());
+	}
+
+	@Test
+	void thereAreOnlyFiveInputCodes() {
 		// Wertebereiche prüft der Validator (HLL-002 usw.); INP-004 (außerhalb des Bereichs) gibt es nicht mehr
-		assertEquals(3, InputIssue.values().length);
+		assertEquals(5, InputIssue.values().length);
 	}
 }

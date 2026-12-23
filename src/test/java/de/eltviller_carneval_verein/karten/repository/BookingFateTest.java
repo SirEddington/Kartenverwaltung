@@ -13,12 +13,18 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.List;
+import java.util.function.Consumer;
+import java.util.stream.Stream;
+import java.util.stream.StreamSupport;
 
 import org.junit.jupiter.api.Test;
 
 import com.fasterxml.jackson.databind.node.ObjectNode;
 
+import de.eltviller_carneval_verein.karten.model.Booking;
+import de.eltviller_carneval_verein.karten.model.Payment;
 import de.eltviller_carneval_verein.karten.model.PaymentStatus;
+import de.eltviller_carneval_verein.karten.model.TestPayments;
 import de.eltviller_carneval_verein.karten.repository.BookingTrail.Kind;
 import de.eltviller_carneval_verein.karten.store.ConflictNote;
 import de.eltviller_carneval_verein.karten.store.UnitKey;
@@ -132,11 +138,11 @@ class BookingFateTest {
 
 	@Test
 	void e5ArrivedMoveTakesTheEdit() {
-		BookingFate fate = decide(kept(OWN, withoutPlace("m", b -> b.setPaymentStatus(PaymentStatus.CARD))),
+		BookingFate fate = decide(kept(OWN, withoutPlace("m", b -> TestPayments.pay(b, PaymentStatus.CARD))),
 				arrived(OTHER, S4, booking("m", "s4")), false);
 
 		assertEquals(S4, fate.carrier());
-		assertEquals("CARD", fate.content().get("paymentStatus").asText());
+		assertEquals("CARD", fate.content().at("/payments/0/method").asText());
 		assertEquals("s4", fate.content().get("seatId").asText());
 		assertEquals(List.of(), fate.notes());
 	}
@@ -204,11 +210,11 @@ class BookingFateTest {
 	@Test
 	void e9OnUnassignedGivesDoubleSale() {
 		BookingTrail mine = failed(OWN, S1, booking("m", "s1", b -> b.setEMail("neu@example.org")));
-		BookingFate fate = decide(mine, kept(OTHER, withoutPlace("m", b -> b.setPaymentStatus(PaymentStatus.CARD))),
+		BookingFate fate = decide(mine, kept(OTHER, withoutPlace("m", b -> TestPayments.pay(b, PaymentStatus.CARD))),
 				false);
 
 		assertEquals(M, fate.carrier());
-		assertEquals("CARD", fate.content().get("paymentStatus").asText());
+		assertEquals("CARD", fate.content().at("/payments/0/method").asText());
 		assertEquals("neu@example.org", fate.content().get("email").asText());
 		assertTrue(fate.content().get("unassigned").asBoolean());
 		ConflictNote note = only(fate, M);
@@ -234,48 +240,76 @@ class BookingFateTest {
 		assertEquals(mine.last().id(), note.dropped());
 	}
 
-	/** Die Koppelregel für Zahlung und Preis gilt auch beim Übernehmen der Felder eines gescheiterten Umzugs (E9). */
-	@Test
-	void e9CouplesPaymentAndPrice() {
-		Version priced = world.version(THIRD, null, withoutPlace("m", b -> b.setPrice(2000)));
-		BookingTrail mine = new BookingTrail(Kind.FAILED, world.version(OWN, priced, null, to(S1)),
-				world.version(OWN, null, booking("m", "s1", b -> {
-					b.setPrice(2000);
-					b.setPaymentStatus(PaymentStatus.CASH);
-					b.setPaidAmount(2000);
-				})), S1);
-		BookingTrail theirs = new BookingTrail(Kind.KEPT, null,
-				world.version(OTHER, priced, withoutPlace("m", b -> b.setPrice(2500))), M);
+	// Zahlungen und Preis beim Übertragen (KARV-199) -->
 
-		BookingFate fate = BookingFate.decide("m", M, priced, mine, theirs, false, OWN, true, false);
-
-		assertEquals(2500, fate.content().get("price").asInt(), "der Preis von Deren gilt");
-		assertEquals(2000, fate.content().get("paidAmount").asInt(), "die Zahlung bleibt");
-		ConflictNote note = only(fate, M);
-		assertTrue(note.fields().stream().anyMatch(field -> field.group().equals("price")), note.toString());
+	/** Preis und bar bezahlte Zahlungen, je zu 1000 Cent, mit diesen Kennungen. */
+	private static Consumer<Booking> priced(int price, String... payments) {
+		return b -> {
+			b.setPrice(price);
+			b.setPayments(Stream.of(payments).map(id -> new Payment(id, PaymentStatus.CASH, 1000, null)).toList());
+		};
 	}
 
-	/** Die Koppelregel gilt auch beim Übertragen auf eine angekommene Kopie (E5). */
-	@Test
-	void e5CouplesPaymentAndPrice() {
-		Version priced = world.version(THIRD, null, withoutPlace("m", b -> b.setPrice(2000)));
-		BookingTrail mine = new BookingTrail(Kind.KEPT, null, world.version(OWN, priced, withoutPlace("m", b -> {
-			b.setPrice(2000);
-			b.setPaymentStatus(PaymentStatus.CASH);
-			b.setPaidAmount(2000);
-		})), M);
-		BookingTrail theirs = new BookingTrail(Kind.ARRIVED, world.version(OTHER, priced, null, to(S4)),
-				world.version(OTHER, null, booking("m", "s4", b -> b.setPrice(2500))), S4);
+	/** Der Inhalt trägt den Preis von Deren und die Zahlungen beider Seiten. */
+	private static void assertPriceAndPayments(ObjectNode content) {
+		assertEquals(2500, content.get("price").asInt(), "der Preis von Deren gilt");
+		assertEquals(List.of("v1", "a", "m"), StreamSupport.stream(content.get("payments").spliterator(), false)
+				.map(payment -> payment.get("id").asText()).toList(), "die Zahlungen beider Seiten bleiben");
+	}
 
-		BookingFate fate = BookingFate.decide("m", M, priced, mine, theirs, false, OWN, true, false);
+	/** Die eigene Zahlung überlebt den gescheiterten Umzug (E9); der neue Preis von Deren ist daneben kein Konflikt. */
+	@Test
+	void e9KeepsPaymentsOfBothSides() {
+		Version start = world.version(THIRD, null, withoutPlace("m", priced(2000, "v1")));
+		BookingTrail mine = new BookingTrail(Kind.FAILED, world.version(OWN, start, null, to(S1)),
+				world.version(OWN, null, booking("m", "s1", priced(2000, "v1", "m"))), S1);
+		BookingTrail theirs = new BookingTrail(Kind.KEPT, null,
+				world.version(OTHER, start, withoutPlace("m", priced(2500, "v1", "a"))), M);
+
+		BookingFate fate = BookingFate.decide("m", M, start, mine, theirs, false, OWN, true, false);
+
+		assertEquals(M, fate.carrier());
+		assertPriceAndPayments(fate.content());
+		assertEquals(ConflictNote.Kind.DOUBLE_SALE, only(fate, M).kind(), "nur der Platz ist strittig");
+	}
+
+	/** Die eigene Zahlung geht auf die angekommene Kopie über (E5), ohne Vermerk. */
+	@Test
+	void e5KeepsPaymentsOfBothSides() {
+		Version start = world.version(THIRD, null, withoutPlace("m", priced(2000, "v1")));
+		BookingTrail mine = new BookingTrail(Kind.KEPT, null,
+				world.version(OWN, start, withoutPlace("m", priced(2000, "v1", "m"))), M);
+		BookingTrail theirs = new BookingTrail(Kind.ARRIVED, world.version(OTHER, start, null, to(S4)),
+				world.version(OTHER, null, booking("m", "s4", priced(2500, "v1", "a"))), S4);
+
+		BookingFate fate = BookingFate.decide("m", M, start, mine, theirs, false, OWN, true, false);
 
 		assertEquals(S4, fate.carrier());
-		assertEquals(2500, fate.content().get("price").asInt());
-		assertEquals(2000, fate.content().get("paidAmount").asInt());
-		ConflictNote note = only(fate, M);
-		assertEquals(List.of("price"), note.fields().stream().map(ConflictNote.FieldConflict::group).toList());
-		assertEquals(S4, note.moved());
+		assertPriceAndPayments(fate.content());
+		assertEquals(List.of(), fate.notes());
 	}
+
+	/** Haben beide dieselbe Zahlung verschieden geändert, gilt die Kopie, und der Vermerk nennt nur diese Zahlung. */
+	@Test
+	void e5ContestedPaymentIsNotedAlone() {
+		Version start = world.version(THIRD, null, withoutPlace("m", priced(2000, "v1")));
+		BookingTrail mine = new BookingTrail(Kind.KEPT, null, world.version(OWN, start, withoutPlace("m", b -> b
+				.setPayments(List.of(new Payment("v1", PaymentStatus.CASH, 1100, null), new Payment("m", PaymentStatus.CASH, 1, null))))),
+				M);
+		BookingTrail theirs = new BookingTrail(Kind.ARRIVED, world.version(OTHER, start, null, to(S4)),
+				world.version(OTHER, null, booking("m", "s4",
+						b -> b.setPayments(List.of(new Payment("v1", PaymentStatus.CASH, 1200, null))))),
+				S4);
+
+		BookingFate fate = BookingFate.decide("m", M, start, mine, theirs, false, OWN, true, false);
+
+		assertEquals(1200, fate.content().at("/payments/0/amount").asInt());
+		assertEquals("m", fate.content().at("/payments/1/id").asText());
+		assertEquals(List.of("payment:v1"),
+				only(fate, M).fields().stream().map(ConflictNote.FieldConflict::group).toList());
+	}
+
+	// <-- Zahlungen und Preis beim Übertragen
 
 	@Test
 	void e9OnASeatRevivesTheSeatWithFieldsNote() {

@@ -12,6 +12,7 @@ import de.eltviller_carneval_verein.karten.model.Booking;
 import de.eltviller_carneval_verein.karten.model.Event;
 import de.eltviller_carneval_verein.karten.model.PaymentStatus;
 import de.eltviller_carneval_verein.karten.model.Presentation;
+import de.eltviller_carneval_verein.karten.model.TestPayments;
 import de.eltviller_carneval_verein.karten.store.UnitKey;
 import de.eltviller_carneval_verein.karten.validation.EntityLabels;
 
@@ -49,7 +50,7 @@ class FreeSeatsTest {
 	void reservedAndPaidSeatsCountOnlyInTotal() {
 		Presentation saturday = presentation("Samstag", 4);
 		seat(saturday, 0).setLastName("Meier");
-		seat(saturday, 1).setPaymentStatus(PaymentStatus.CASH);
+		TestPayments.pay(seat(saturday, 1), PaymentStatus.CASH);
 
 		assertEquals(new FreeSeats.Count(2, 4, 0), FreeSeats.count(saturday));
 	}

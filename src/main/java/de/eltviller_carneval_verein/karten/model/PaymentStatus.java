@@ -7,19 +7,19 @@ public enum PaymentStatus {
     TRANSFER("Überweisung", true);
 
     private final String displayName;
-    private final boolean paid;
+    private final boolean method;
 
-    PaymentStatus(String displayName, boolean paid) {
+    PaymentStatus(String displayName, boolean method) {
         this.displayName = displayName;
-        this.paid = paid;
+        this.method = method;
     }
 
     public String getDisplayName() {
         return displayName;
     }
 
-    /** Gibt true zurück, wenn das Ticket bezahlt wurde (egal mit welcher Zahlungsmethode) */
-    public boolean isPaid() {
-        return paid;
+    /** Ob der Wert eine Zahlungsart ist, mit der sich bezahlen lässt; {@link #NONE} ist keine. */
+    public boolean isMethod() {
+        return method;
     }
 }

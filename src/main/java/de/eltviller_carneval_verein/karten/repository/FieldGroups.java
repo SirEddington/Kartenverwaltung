@@ -4,20 +4,30 @@ import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 
 /**
  * Die Feldgruppen, in denen {@link FieldMerge} zwei Stände einer Einheit zusammenführt: Felder, die zusammengehören,
  * werden nie gemischt (etwa Nach- und Vorname zweier verschiedener Kunden). Die Namen sind die JSON-Feldnamen, wie
  * {@link UnitMapper#normalize} sie schreibt; ein Test gleicht sie mit den Modellklassen ab. Ein gespeichertes Feld, das
  * hier keine Gruppe hat (etwa aus einer neueren App), bildet beim Zusammenführen eine eigene Gruppe mit seinem Namen.
+ * <p>
+ * Die Zahlungen einer Buchung vergleicht {@link FieldMerge} einzeln ({@link #listKey}); eine strittige bildet eine eigene
+ * Konfliktgruppe ({@link #entryGroup}).
  */
 final class FieldGroups {
+
+	/** Trennt in {@link #entryGroup} die Gruppe von der Kennung des Eintrags. */
+	private static final char ENTRY_SEPARATOR = ':';
+
+	/** Die Gruppe der Zahlungen einer Buchung (KARV-199). */
+	static final String PAYMENT = "payment";
 
 	private static final Map<String, List<String>> BOOKING = ordered(
 			group("customer", "lastName", "firstName", "email"),
 			group("place", "seatId", "rowLabel", "tableNumber", "seatNumber", "category", "wheelchairAccessible",
 					"unassigned"),
-			group("payment", "paymentStatus", "paymentDate", "paidAmount"),
+			group(PAYMENT, BookingPayments.PAYMENTS),
 			group("collection", "collected", "collectionDate"),
 			group("price", "price"),
 			group("reservation", "reservationDate"),
@@ -76,6 +86,29 @@ final class FieldGroups {
 	/** Die Feldgruppen eines Event-Kopfs, also des Events ohne seine Vorstellungen: jedes Feld eine Gruppe. */
 	static Map<String, List<String>> eventHead() {
 		return EVENT_HEAD;
+	}
+
+	/**
+	 * Der Schlüssel der Einträge, wenn das Feld eine Liste ist, die {@link FieldMerge} je Eintrag zusammenführt (KARV-199);
+	 * sonst leer: Das Feld wird als Ganzes verglichen.
+	 */
+	static Optional<String> listKey(String field) {
+		return BookingPayments.PAYMENTS.equals(field) ? Optional.of(BookingPayments.ID) : Optional.empty();
+	}
+
+	/** Der Name der Konfliktgruppe für einen Eintrag der Liste, etwa {@code payment:v1}. */
+	static String entryGroup(String group, String id) {
+		return group + ENTRY_SEPARATOR + id;
+	}
+
+	/**
+	 * Die Kennung der Zahlung, wenn der Name aus {@link #entryGroup} eine einzelne nennt; sonst leer (eine ganze Gruppe oder
+	 * ein unbekanntes Feld, dessen Name zufällig einen Doppelpunkt enthält).
+	 */
+	static Optional<String> paymentIdOf(String group) {
+		String prefix = entryGroup(PAYMENT, "");
+		return group.startsWith(prefix) && group.length() > prefix.length() ? Optional.of(group.substring(prefix.length()))
+				: Optional.empty();
 	}
 
 	private static Map.Entry<String, List<String>> group(String name, String... fields) {

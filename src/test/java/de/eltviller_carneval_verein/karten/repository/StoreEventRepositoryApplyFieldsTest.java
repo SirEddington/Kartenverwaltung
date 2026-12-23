@@ -9,6 +9,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
 import java.nio.file.Path;
+import java.time.LocalDate;
+import java.util.List;
 import java.util.Set;
 
 import org.junit.jupiter.api.BeforeEach;
@@ -21,6 +23,8 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 
 import de.eltviller_carneval_verein.karten.model.Booking;
 import de.eltviller_carneval_verein.karten.model.Event;
+import de.eltviller_carneval_verein.karten.model.Payment;
+import de.eltviller_carneval_verein.karten.model.PaymentStatus;
 import de.eltviller_carneval_verein.karten.model.Presentation;
 import de.eltviller_carneval_verein.karten.store.SyncService;
 import de.eltviller_carneval_verein.karten.store.TestSyncServices;
@@ -208,4 +212,163 @@ class StoreEventRepositoryApplyFieldsTest {
 		assertEquals("Müller", read.getLastName());
 		assertNull(repository.readBooking(node().put("tableNumber", "keine Zahl")));
 	}
+
+	/** Ein Inhalt aus v1.1 (etwa eine weichende alte Version beim Wiederherstellen) liest sich als eine Zahlung "v1". */
+	@Test
+	void readBookingReadsOldPayloadAsOnePayment() {
+		ObjectNode old = node().put("id", "b1").put("seatId", "seat-1").put("lastName", "Müller").put("paymentStatus", "CARD")
+				.put("paidAmount", 1500).put("paymentDate", "2026-12-01");
+
+		Booking read = repository.readBooking(old);
+
+		assertEquals(List.of(new Payment(Payment.V1_ID, PaymentStatus.CARD, 1500, LocalDate.of(2026, 12, 1))),
+				read.getPayments());
+		assertTrue(read.getUnknown().isEmpty(), read.getUnknown().asMap().toString());
+	}
+
+	/** Felder im Format von v1.1 (etwa aus einem alten Konfliktvermerk) setzen eine Zahlung "v1" im Modell. */
+	@Test
+	void applyFieldsReadsOldFieldsAsOnePayment() {
+		repository.applyFields(saleUnit, node().put("paymentStatus", "CASH").put("paidAmount", 1200));
+
+		assertEquals(List.of(new Payment(Payment.V1_ID, PaymentStatus.CASH, 1200, null)), sale.getPayments());
+		assertTrue(sale.getUnknown().isEmpty(), sale.getUnknown().asMap().toString());
+		assertEquals("Müller", sale.getLastName());
+	}
+
+	// Zahlungen (KARV-199) -->
+
+	private static Payment payment(String id, PaymentStatus method, Integer amount) {
+		return new Payment(id, method, amount, null);
+	}
+
+	/** Der Ausschnitt eines Vermerks für eine Zahlung über den Betrag in bar. */
+	private static ObjectNode cashSlice(String id, int amount) {
+		ObjectNode slice = node();
+		slice.putArray("payments").addObject().put("id", id).put("method", "CASH").put("amount", amount);
+		return slice;
+	}
+
+	private static ObjectNode emptySlice() {
+		ObjectNode slice = node();
+		slice.putArray("payments");
+		return slice;
+	}
+
+	@Test
+	void takingMyPaymentReplacesOnlyIt() {
+		sale.setPayments(List.of(payment("v1", PaymentStatus.CARD, 1500), payment("p2", PaymentStatus.CASH, 300)));
+
+		repository.applyGroup(saleUnit, "payment:v1", cashSlice("v1", 1400));
+
+		assertEquals(List.of(payment("v1", PaymentStatus.CASH, 1400), payment("p2", PaymentStatus.CASH, 300)),
+				sale.getPayments());
+		assertTrue(sale.getUnknown().isEmpty(), "der Gruppenname ist kein Feld: " + sale.getUnknown().asMap());
+	}
+
+	@Test
+	void takingMyPaymentAppendsWhenMissing() {
+		sale.setPayments(List.of(payment("p2", PaymentStatus.CASH, 300)));
+
+		repository.applyGroup(saleUnit, "payment:v1", cashSlice("v1", 1400));
+
+		assertEquals(List.of(payment("p2", PaymentStatus.CASH, 300), payment("v1", PaymentStatus.CASH, 1400)),
+				sale.getPayments());
+	}
+
+	@Test
+	void takingMyPaymentWorksForABookingWithoutPayments() {
+		repository.applyGroup(saleUnit, "payment:v1", cashSlice("v1", 1400));
+
+		assertEquals(List.of(payment("v1", PaymentStatus.CASH, 1400)), sale.getPayments());
+	}
+
+	@Test
+	void takingEmptySliceRemovesPayment() {
+		sale.setPayments(List.of(payment("v1", PaymentStatus.CARD, 1500), payment("p2", PaymentStatus.CASH, 300)));
+
+		repository.applyGroup(saleUnit, "payment:v1", emptySlice());
+		assertEquals(List.of(payment("p2", PaymentStatus.CASH, 300)), sale.getPayments());
+
+		repository.applyGroup(saleUnit, "payment:p2", emptySlice());
+		assertEquals(List.of(), sale.getPayments());
+		assertFalse(repository.payloadOf(saleUnit).has("payments"));
+	}
+
+	/** Die übrigen Zahlungen bleiben unverändert, auch ihre unbekannten Felder, und ebenso die übrige Buchung. */
+	@Test
+	void otherPaymentsStay() {
+		Payment other = payment("p2", PaymentStatus.TRANSFER, null);
+		other.getUnknown().put("x-test-a", IntNode.valueOf(1));
+		sale.setPayments(List.of(other, payment("v1", PaymentStatus.CARD, 1500), payment("p3", PaymentStatus.CASH, -200)));
+		ObjectNode before = repository.payloadOf(saleUnit);
+
+		repository.applyGroup(saleUnit, "payment:v1", cashSlice("v1", 1400));
+
+		ObjectNode expected = before.deepCopy();
+		((ObjectNode) expected.at("/payments/1")).put("method", "CASH").put("amount", 1400);
+		assertEquals(expected, repository.payloadOf(saleUnit));
+	}
+
+	/** Ein Ausschnitt ohne die genannte Zahlung (etwa nicht umgewandelt) entfernt sie nicht still. */
+	@Test
+	void sliceWithoutThePaymentIsRejected() {
+		sale.setPayments(List.of(payment("v1", PaymentStatus.CARD, 1500)));
+
+		for (ObjectNode slice : List.of(node(), node().put("paymentStatus", "CASH"), cashSlice("p2", 300))) {
+			assertThrows(IllegalStateException.class, () -> repository.applyGroup(saleUnit, "payment:v1", slice));
+			assertEquals(List.of(payment("v1", PaymentStatus.CARD, 1500)), sale.getPayments(), slice.toString());
+		}
+	}
+
+	/** Die Gruppe ohne Kennung ist die ganze Liste; ohne {@code payments} im Ausschnitt hat die eigene Seite keine Zahlung. */
+	@Test
+	void wholePaymentGroupSetsTheList() {
+		sale.setPayments(List.of(payment("v1", PaymentStatus.CARD, 1500), payment("p2", PaymentStatus.CASH, 300)));
+
+		repository.applyGroup(saleUnit, "payment", cashSlice("p3", 1400));
+		assertEquals(List.of(payment("p3", PaymentStatus.CASH, 1400)), sale.getPayments());
+
+		repository.applyGroup(saleUnit, "payment", node());
+		assertEquals(List.of(), sale.getPayments());
+	}
+
+	@Test
+	void takingMyPriceGivesAmountlessPaymentOldPrice() {
+		show.setPrice(1500);
+		sale.setPayments(List.of(payment("v1", PaymentStatus.CARD, null), payment("p2", PaymentStatus.CASH, 300)));
+
+		repository.applyGroup(saleUnit, "price", node().put("price", 1800));
+
+		assertEquals(1800, sale.getEffectivePrice());
+		assertEquals(List.of(payment("v1", PaymentStatus.CARD, 1500), payment("p2", PaymentStatus.CASH, 300)),
+				sale.getPayments());
+	}
+
+	@Test
+	void takingTheSamePriceLeavesAmountlessPayment() {
+		show.setPrice(1500);
+		sale.setPayments(List.of(payment("v1", PaymentStatus.CARD, null)));
+
+		repository.applyGroup(saleUnit, "price", node().put("price", 1500));
+		repository.applyGroup(saleUnit, "comment", node().put("comment", "x"));
+
+		assertEquals(List.of(payment("v1", PaymentStatus.CARD, null)), sale.getPayments());
+	}
+
+	/** Beim Zurücksetzen gehört die Zahlung ohne Betrag zum früheren Preis und bleibt ohne Betrag. */
+	@Test
+	void restoreFieldsBringsBackTheAmountlessPayment() {
+		sale.setPrice(1500);
+		sale.setPayments(List.of(payment("v1", PaymentStatus.CARD, null)));
+		ObjectNode before = repository.payloadOf(saleUnit);
+		repository.applyGroup(saleUnit, "price", node().put("price", 1800));
+
+		repository.restoreFields(saleUnit, before);
+
+		assertEquals(before, repository.payloadOf(saleUnit));
+		assertEquals(List.of(payment("v1", PaymentStatus.CARD, null)), sale.getPayments());
+	}
+
+	// <-- Zahlungen
 }

@@ -20,7 +20,6 @@ import de.eltviller_carneval_verein.karten.model.BookingCancellation;
 import de.eltviller_carneval_verein.karten.model.BookingMove;
 import de.eltviller_carneval_verein.karten.model.BookingSync;
 import de.eltviller_carneval_verein.karten.model.Event;
-import de.eltviller_carneval_verein.karten.model.PaymentStatus;
 import de.eltviller_carneval_verein.karten.model.Presentation;
 import de.eltviller_carneval_verein.karten.model.SaleDates;
 import de.eltviller_carneval_verein.karten.model.Seat;
@@ -31,6 +30,7 @@ import de.eltviller_carneval_verein.karten.repository.StoreEventRepository;
 import de.eltviller_carneval_verein.karten.repository.StoreHallRepository;
 import de.eltviller_carneval_verein.karten.store.UnitKey;
 import de.eltviller_carneval_verein.karten.ui.ColumnMinWidths;
+import de.eltviller_carneval_verein.karten.ui.ConfirmDialog;
 import de.eltviller_carneval_verein.karten.ui.ContentController;
 import de.eltviller_carneval_verein.karten.ui.DisplayPreferences;
 import de.eltviller_carneval_verein.karten.ui.EditingUnits;
@@ -44,6 +44,7 @@ import de.eltviller_carneval_verein.karten.ui.input.ParsingTextFieldTreeTableCel
 import de.eltviller_carneval_verein.karten.ui.input.TableInput;
 import de.eltviller_carneval_verein.karten.ui.sales.TicketFilter.FilterValue;
 import de.eltviller_carneval_verein.karten.util.MoneyFormat;
+import de.eltviller_carneval_verein.karten.util.PaymentState;
 import de.eltviller_carneval_verein.karten.validation.EntityLabels;
 import de.eltviller_carneval_verein.karten.validation.Severity;
 import javafx.animation.PauseTransition;
@@ -78,7 +79,6 @@ import javafx.scene.input.ScrollEvent;
 import javafx.scene.layout.HBox;
 import javafx.stage.Window;
 import javafx.util.Duration;
-import javafx.util.StringConverter;
 
 /**
  * Die Kartentabelle der Verkaufsansicht: eine Zeile je Buchung der gewählten Vorstellung (oder aller Vorstellungen des
@@ -99,6 +99,9 @@ public class TicketTableController implements ContentController, SalesStateAware
 	private static final double CONTENT_MIN_WIDTH = 80;
 	/** Nur Buchungszeilen lassen sich bearbeiten, Gruppenzeilen nie. */
 	private static final Predicate<TicketRow> BOOKING_ROW = row -> row instanceof TicketRow.BookingRow;
+	/** Betrag und Datum lassen sich nur bei genau einer Zahlung bearbeiten. */
+	private static final Predicate<TicketRow> ONE_PAYMENT = row -> row instanceof TicketRow.BookingRow booking
+			&& PaymentCell.hasOnePayment(booking.dto().getBooking());
 	/** Bezeichnung einer Buchungszeile für Meldungen; die Zellen fragen nur für Buchungszeilen. */
 	private static final Function<TicketRow, String> ROW_LABEL = row -> EntityLabels.booking(((TicketRow.BookingRow) row).dto().getBooking());
 
@@ -182,7 +185,9 @@ public class TicketTableController implements ContentController, SalesStateAware
 	@FXML
 	private TreeTableColumn<TicketRow, Double> colPaidAmount;
 	@FXML
-	private TreeTableColumn<TicketRow, PaymentStatus> colPaymentStatus;
+	private TreeTableColumn<TicketRow, String> colPaymentStatus;
+	@FXML
+	private TreeTableColumn<TicketRow, String> colPaymentState;
 	@FXML
 	private TreeTableColumn<TicketRow, Boolean> colCollected;
 	@FXML
@@ -226,16 +231,18 @@ public class TicketTableController implements ContentController, SalesStateAware
 		colLastName.setCellValueFactory(TicketCells.value(dto -> new SimpleStringProperty(dto.getBooking().getLastName())));
 		colFirstName.setCellValueFactory(TicketCells.value(dto -> new SimpleStringProperty(dto.getBooking().getFirstName())));
 		colPrice.setCellValueFactory(TicketCells.value(dto -> new SimpleDoubleProperty(dto.getBooking().getEffectivePrice() / 100.0).asObject()));
-		// gezahlter Betrag nur bei bezahlten Buchungen, sonst leer
-		colPaidAmount.setCellValueFactory(TicketCells.value(dto -> new SimpleObjectProperty<>(MoneyFormat.toEuros(dto.getBooking().getPaidCents()))));
-		colPaymentStatus.setCellValueFactory(TicketCells.value(dto -> dto.getBooking().getPaymentStatusProperty()));
+		// gezahlter Betrag nur bei Buchungen mit Zahlungen, sonst leer
+		colPaidAmount.setCellValueFactory(TicketCells.value(dto -> new SimpleObjectProperty<>(PaymentCell.paidEuros(dto.getBooking()))));
+		// als Text: So folgen Anzeige und Sortierung auch mehreren Arten ("Bar + Karte")
+		colPaymentStatus.setCellValueFactory(TicketCells.value(dto -> new SimpleStringProperty(PaymentState.methodsText(dto.getBooking()))));
+		colPaymentState.setCellValueFactory(TicketCells.value(dto -> new SimpleStringProperty(PaymentState.text(dto.getBooking()))));
 		colComment.setCellValueFactory(TicketCells.value(dto -> new SimpleStringProperty(dto.getBooking().getComment())));
 
 		colCollected.setCellValueFactory(TicketCells.value(dto -> new SimpleBooleanProperty(dto.getBooking().isCollected())));
 		colWheelchair.setCellValueFactory(TicketCells.value(dto -> new SimpleBooleanProperty(dto.getBooking().isWheelchairAccessible())));
 		colReserved.setCellValueFactory(TicketCells.value(dto -> new SimpleBooleanProperty(dto.getBooking().isReserved())));
 		colReservedOn.setCellValueFactory(TicketCells.value(dto -> new SimpleObjectProperty<>(dto.getBooking().getReservationDate())));
-		colPaidOn.setCellValueFactory(TicketCells.value(dto -> new SimpleObjectProperty<>(dto.getBooking().getPaymentDate())));
+		colPaidOn.setCellValueFactory(TicketCells.value(dto -> new SimpleObjectProperty<>(dto.getBooking().getLastPaymentDate())));
 		colCollectedOn.setCellValueFactory(TicketCells.value(dto -> new SimpleObjectProperty<>(dto.getBooking().getCollectionDate())));
 
 		// 2. Die Baumtabelle (Auswahl als Menge, Tasten, Sortierung) vor TableInput: Ihre Filter laufen vor dessen
@@ -441,6 +448,7 @@ public class TicketTableController implements ContentController, SalesStateAware
 		columns.put(colPrice, TicketColumn.PRICE);
 		columns.put(colPaidAmount, TicketColumn.PAID_AMOUNT);
 		columns.put(colPaymentStatus, TicketColumn.PAYMENT_STATUS);
+		columns.put(colPaymentState, TicketColumn.PAYMENT_STATE);
 		columns.put(colPaidOn, TicketColumn.PAID_ON);
 		columns.put(colCollected, TicketColumn.COLLECTED);
 		columns.put(colCollectedOn, TicketColumn.COLLECTED_ON);
@@ -782,7 +790,7 @@ public class TicketTableController implements ContentController, SalesStateAware
 
 		// Textfelder; jede eigene Änderung baut die Tabelle nach dem Ende der Bearbeitung neu auf (TicketEdits)
 		colLastName.setCellFactory(ParsingTextFieldTreeTableCell.forTextColumn(BOOKING_ROW));
-		// Name, Zahlung und "Abgeholt" über SaleDates: Wird eine Aktion neu gesetzt, trägt es das Datum ein
+		// Name und "Abgeholt" über SaleDates: Wird eine Aktion neu gesetzt, trägt es das Datum ein
 		colLastName.setOnEditCommit(editEvent -> {
 			Booking edited = TicketCells.bookingOf(editEvent.getRowValue());
 			if (edited == null) {
@@ -809,31 +817,24 @@ public class TicketTableController implements ContentController, SalesStateAware
 		colPrice.setOnEditCommit(editEvent -> commit(editEvent.getRowValue(), Booking::getEffectivePrice,
 				booking -> SaleDates.change(booking, target -> target.setEffectivePrice(toCents(editEvent.getNewValue()))), false));
 
-		// Gezahlter Betrag: nur bei bezahlten Buchungen bearbeitbar
+		// Gezahlter Betrag: nur bei genau einer Zahlung bearbeitbar; 0 und leer lehnt schon die Zelle ab (INP-005)
 		colPaidAmount.setCellFactory(ParsingTextFieldTreeTableCell.forTableColumn(PRICE_CONVERTER, InputIssue.NOT_A_NUMBER, "Bezahlt", ROW_LABEL,
-				row -> row instanceof TicketRow.BookingRow booking && booking.dto().getBooking().isPaid(), BOOKING_ROW));
-		colPaidAmount.setOnEditCommit(editEvent -> commit(editEvent.getRowValue(), Booking::getPaidCents,
-				booking -> booking.setPaidAmount(toCents(editEvent.getNewValue())), false));
+				ONE_PAYMENT, null, PaymentCell::amountIssue));
+		colPaidAmount.setOnEditCommit(editEvent -> commit(editEvent.getRowValue(), Booking::getPayments,
+				booking -> PaymentCell.changeAmount(booking, editEvent.getNewValue()), false));
 
 		colComment.setCellFactory(ParsingTextFieldTreeTableCell.forTextColumn(BOOKING_ROW));
 		colComment.setOnEditCommit(editEvent -> commit(editEvent.getRowValue(), Booking::getComment,
 				booking -> booking.setComment(editEvent.getNewValue()), true));
 
-		// Enum / ComboBox
-		colPaymentStatus.setOnEditCommit(editEvent -> commit(editEvent.getRowValue(), Booking::getPaymentStatus,
-				booking -> SaleDates.change(booking, target -> target.setPaymentStatus(editEvent.getNewValue())), true));
-		StringConverter<PaymentStatus> converter = new StringConverter<>() {
-			@Override
-			public String toString(PaymentStatus status) {
-				return status == null ? "" : status.getDisplayName();
+		// Zahlungsart: Die Auswahl folgt den Zahlungen der Buchung (PaymentCell)
+		colPaymentStatus.setCellFactory(TicketCells.comboBox(dto -> PaymentCell.choiceTexts(dto.getBooking()), dto -> PaymentCell.tooltip(dto.getBooking())));
+		colPaymentStatus.setOnEditCommit(editEvent -> {
+			Booking booking = TicketCells.bookingOf(editEvent.getRowValue());
+			if (booking != null) {
+				applyPaymentMethod(booking, editEvent.getNewValue());
 			}
-
-			@Override
-			public PaymentStatus fromString(String string) {
-				return null; // Bei fixer ComboBox-Auswahl nicht erforderlich
-			}
-		};
-		colPaymentStatus.setCellFactory(TicketCells.comboBox(converter, PaymentStatus.values()));
+		});
 
 		// Checkbox "Abgeholt": die Buchung kommt über das TreeItem der Zeile, nicht über einen Listenindex
 		colCollected.setCellFactory(TicketCells.checkBox(dto -> {
@@ -848,9 +849,9 @@ public class TicketTableController implements ContentController, SalesStateAware
 		colReservedOn.setCellFactory(ParsingTextFieldTreeTableCell.forDateColumn("Reservierungsdatum", ROW_LABEL, LocalDate::now, BOOKING_ROW));
 		colReservedOn.setOnEditCommit(editEvent -> commit(editEvent.getRowValue(), Booking::getReservationDate,
 				booking -> booking.setReservationDate(editEvent.getNewValue()), false));
-		colPaidOn.setCellFactory(ParsingTextFieldTreeTableCell.forDateColumn("Bezahldatum", ROW_LABEL, LocalDate::now, BOOKING_ROW));
-		colPaidOn.setOnEditCommit(editEvent -> commit(editEvent.getRowValue(), Booking::getPaymentDate,
-				booking -> booking.setPaymentDate(editEvent.getNewValue()), false));
+		colPaidOn.setCellFactory(ParsingTextFieldTreeTableCell.forDateColumn("Bezahldatum", ROW_LABEL, LocalDate::now, ONE_PAYMENT));
+		colPaidOn.setOnEditCommit(editEvent -> commit(editEvent.getRowValue(), Booking::getPayments,
+				booking -> PaymentCell.changeDate(booking, editEvent.getNewValue()), false));
 		colCollectedOn.setCellFactory(ParsingTextFieldTreeTableCell.forDateColumn("Abholdatum", ROW_LABEL, LocalDate::now, BOOKING_ROW));
 		colCollectedOn.setOnEditCommit(editEvent -> commit(editEvent.getRowValue(), Booking::getCollectionDate,
 				booking -> booking.setCollectionDate(editEvent.getNewValue()), false));
@@ -900,6 +901,44 @@ public class TicketTableController implements ContentController, SalesStateAware
 			rebuild();
 		}
 		case NAME_ONLY -> applyLastName(booking, newLastName);
+		}
+	}
+
+	/**
+	 * Übernimmt die gewählte Zahlungsart ({@link PaymentCell#apply}). Neu aufgebaut wird in jedem Fall: Die Zelle zeigt nach
+	 * dem Commit die gewählte Art, auch wenn sich nichts geändert hat.
+	 */
+	private void applyPaymentMethod(Booking booking, String chosen) {
+		PaymentCell.Outcome outcome = PaymentCell.apply(booking, chosen, LocalDate.now());
+		edits.changed(booking, outcome == PaymentCell.Outcome.CHANGED);
+		switch (outcome) {
+		case CHANGED -> removeIfCancelledAfterCommit(booking);
+		case NOTHING_TO_PAY -> StatusMessage.getInstance().show(Severity.INFO, PaymentCell.NOTHING_TO_PAY);
+		case CONFIRM_REMOVAL -> {
+			PaymentCell.Removal removal = PaymentCell.Removal.of(booking);
+			// Erst nach dem Commit, wie die Rückfrage zum geleerten Namen
+			Platform.runLater(() -> applyPaymentRemoval(removal));
+		}
+		case UNCHANGED -> {
+			// nichts zu tun
+		}
+		}
+	}
+
+	/** Fragt, ob alle Zahlungen der Buchung weg sollen, und entfernt sie nur, wenn die Tabelle danach noch dieselbe zeigt. */
+	private void applyPaymentRemoval(PaymentCell.Removal removal) {
+		Booking booking = removal.booking();
+		switch (removal.run(current -> PaymentCell.Removal.contains(shownPresentations(), current),
+				question -> ConfirmDialog.confirm("Zahlungen entfernen", question, "Entfernen", "button-danger", seatTable.getScene().getWindow()))) {
+		case REMOVED -> {
+			edits.changed(booking, true);
+			removeIfCancelledAfterCommit(booking);
+		}
+		case CANCELLED -> edits.requestRebuild(); // die Zelle zeigt sonst "Offen", das sie beim Commit übernommen hat
+		case STALE -> {
+			StatusMessage.getInstance().show(Severity.ERROR, PaymentCell.REMOVAL_STALE);
+			edits.requestRebuild();
+		}
 		}
 	}
 
@@ -1014,6 +1053,7 @@ public class TicketTableController implements ContentController, SalesStateAware
 		colCategory.setEditable(false);
 		colSeatNumber.setEditable(false);
 		colReserved.setEditable(false);
+		colPaymentState.setEditable(false);
 		colWheelchair.setEditable(false);
 
 		// Editierbare Spalten (steuern sich über editMode)

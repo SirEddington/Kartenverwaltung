@@ -87,8 +87,14 @@ disappeared are kept as **"Ohne Platz"** (unassigned).
      abgeglichen."), the section cannot be edited.
    - "Als Vorlage verwenden" copies no registers.
 
-   An event with a saved register no longer opens on computers running version 1.1. Background:
-   [decisions.md](decisions.md#cash-registers-as-units-karv-144).
+   Background: [decisions.md](decisions.md#cash-registers-as-units-karv-144).
+
+**Version 1.1 at the same shared folder:** once version 1.2 has saved something in an event (a sale, a cancellation, a
+register), that event no longer opens on computers running 1.1. Background:
+[decisions.md](decisions.md#payments-per-booking-karv-199).
+
+The bookings of the presentation can also be edited in a table here; **"Zahlungsart"**, **"Bezahlt (€)"** and
+**"Bezahlt am"** follow the same rules as in the sales table, see [Paying](#paying).
 
 ## Selling tickets (*Kartenverkauf*)
 
@@ -96,9 +102,14 @@ Select **Event** and **Vorstellung** in the header. Two views:
 
 - **"Tabelle"** – one row per booking (or all presentations of the event). Bookings without a seat are grouped as
   "Ohne Platz" at the top; **"Platz zuweisen…"** assigns one to a free seat.
-- **"Saalansicht"** – the seating plan; seats show whether they are free, reserved, sold or blocked. With
-  **"Barrierefreie Sitzdarstellung"** (menu "Anzeige", on by default) the status does not depend on color alone: a
-  free seat is white with a green ring, a reserved one yellow with dark stripes, a sold one solid red and a blocked
+- **"Saalansicht"** – the seating plan; the color tells what is left to do at a seat:
+  - **green:** free;
+  - **yellow** ("Reserviert"): something is still to be done – reserved and not paid, partly paid, or a refund is due;
+  - **red** ("Verkauft"): settled – paid in full, or a free ticket (a name, price 0 €, no payment);
+  - **gray:** blocked.
+
+  With **"Barrierefreie Sitzdarstellung"** (menu "Anzeige", on by default) the status does not depend on color alone:
+  a free seat is white with a green ring, a reserved one yellow with dark stripes, a sold one solid red and a blocked
   one gray with a cross; a legend below the plan explains them. Turned off, the seats are plain green, yellow, red
   and gray as before 1.1.0, without legend.
 
@@ -114,10 +125,54 @@ Selling:
    ("Über dem Zeiger", the default, or "Unter dem Zeiger") or turns it off ("Aus"). With the tick **"Am Rand
    ausweichen"** (on by default) it moves to the other side of the pointer near an edge; with it off it keeps its side
    and is only pushed back to the edge, even over the pointer. In display mode the hall view has no selection.
-3. Enter last/first name, e-mail, comment, optional individual price, and the payment status: **Offen**, **Bar**,
-   **Karte** or **Überweisung**; tick **"Abgeholt"** when the ticket is handed out.
-   Reservation, payment and collection dates and the paid amount are filled in automatically.
-4. **"Stornieren"** cancels the selected bookings after a confirmation.
+3. Enter last/first name, e-mail, comment and, if needed, an individual price; enter the payment (see
+   [Paying](#paying)); tick **"Abgeholt"** when the ticket is handed out. Reservation and collection dates are filled in
+   automatically.
+4. **"Stornieren"** cancels the selected bookings after a confirmation. If a booking has payments, even partial ones, the
+   confirmation names the amount and reminds you of the refund: "Die Buchung hat Zahlungen (15,00 €) und ist abgeholt –
+   an die Rückzahlung denken."
+
+### Paying
+
+A booking can have several payments, for example part in cash and part by card, or a deposit now and the rest later. It
+is paid when the payments add up to the price.
+
+**In the booking popup**, the block **"Zahlungen:"** lists them with "Datum", "Art" (Bar, Karte, Überweisung) and
+"Betrag (€)". Below the lines, to the right of the button "Zahlung hinzufügen", stands the state of the seat: "Frei",
+"Reserviert", "Noch 10,00 € offen", "5,00 € zu erstatten", "Bezahlt" or "Freikarte". It follows while you type.
+
+- **Pay:** **"Zahlung hinzufügen"** adds a line with Bar, today and the open amount. Change method, amount or date if
+  needed.
+- **Split payment:** reduce the amount of the first line (15,00 Bar) and click "Zahlung hinzufügen" again; the new line
+  suggests the rest (10,00).
+- **Refund:** add a payment with a negative amount, e.g. -5,00 Bar. The original payment stays.
+- **Remove a payment entered by mistake:** the cross at the end of its line.
+- An amount that is empty, 0 or no number is marked, and "Anwenden" or "Speichern" takes over nothing until it is
+  corrected (`INP-001`, `INP-005`).
+
+**Several seats together:** with several seats selected, the block shows "bezahlt X von Y" for all of them and takes
+only new payments; existing ones are changed at the single seat. Enter what the customer pays in total; the suggestion
+is everything still open. The app fills seat after seat in the order row, table, seat (bookings without a seat last)
+and shows the result below the lines, e.g. "A1-3 Bar 15,00 · A1-4 Bar 5,00 + Karte 10,00". If the selection covers
+several presentations, the name of the presentation stands in front of the seat; the tooltip shows a long text in full.
+More than is open is rejected ("Es sind nur 25,00 € offen."), with less the last seats keep a rest. Refunds are only
+possible at a single seat (`INP-006`).
+
+**In the table:** the column **"Zahlungsart"** shows "Offen", "Freikarte" or the methods ("Bar + Karte"), the column
+**"Stand"** what is left to do. In edit mode, a method chosen in "Zahlungsart"
+
+- pays the open amount if something is open; an existing payment stays, and the rest is added with the chosen method (to
+  pay the rest with the *same* method, use the popup);
+- changes the method if the booking has exactly one payment and nothing is open;
+- does nothing if there is nothing to pay ("Nichts zu bezahlen").
+
+**"Offen"** removes the payment. With several payments or a refund due, "Offen" is the only choice (the tooltip says
+"Arten in den Sitzdetails ändern"); with several payments the app asks before removing them all ("Alle 2 Zahlungen von
+… entfernen?"). **"Bezahlt (€)"** (the sum) and **"Bezahlt am"** (the latest date) can be edited only if the booking
+has exactly one payment.
+
+If the price of a booking changes after it was paid, its payments stay as they are, and the seat turns yellow with the
+difference.
 
 **Moving and swapping (edit mode):** bookings can be moved to other seats of the same presentation, from both views.
 In the hall view, right-click the seat and choose **"Buchung verschieben…"** (with several seats selected
@@ -225,9 +280,13 @@ choice is kept for the next start of this workstation; with it off, every start 
 
 ## Accounting (*Abrechnung*)
 
-- **"Kassenabgleich"** per event/presentation: expected revenue by payment method, number of seats
-  (paid / reserved / total), **"Tatsächlicher Kasseninhalt"** (counted cash), the difference to the expected cash
-  amount and a comment for deviations.
+- **"Kassenabgleich"** per event/presentation: a table with one row per payment method (Bar, Karte, Überweisung) and
+  the row **"Gesamt"**, below it **"Tatsächlicher Kasseninhalt"** (counted cash), the difference to the expected cash
+  amount ("Differenz zum Bar-Soll") and a comment for deviations.
+  - **"Soll"** is the sum of the payments of that method, also those of partly paid bookings; a refund reduces it.
+  - **"Anzahl Karten"** counts the tickets with a payment of that method. A ticket paid partly in cash and partly by
+    card counts in both rows but only once in "Gesamt", so the rows can add up to more than "Gesamt". A refund does not
+    count as a ticket, and neither does a free ticket.
   - For a selected presentation the count belongs to its cash register. Entries are saved with the event like before.
   - If the event has a shared register, the count is locked ("Für dieses Event gilt eine gemeinsame Kasse. Der
     Kassensturz je Kasse folgt."), and amount and difference of the presentation show "–". A register counted before
@@ -238,7 +297,8 @@ choice is kept for the next start of this workstation; with it off, every start 
     **"Verwerfen"** (edit mode) removes the second amount (check `KAS-005`).
   - **"Gesamtbilanz"** (no presentation selected): the amount is the sum over all visible registers of the event and
     cannot be edited there. CSV and PDF take amount and comment from the register.
-- **"Statistik"** aggregated per event over all events, independent of the header selection.
+- **"Statistik"** aggregated per event over all events, independent of the header selection. Sold tickets are the paid
+  ones including free tickets; the revenue is the sum of all payments.
 - **"Exportieren"** writes the active view as **CSV** or **PDF**; the last used format is remembered.
 
 ## Settings (*Einstellungen*)
@@ -318,13 +378,20 @@ The footer shows the number of open conflicts; the conflict dialog lists them wi
 time, values and a suggested action. Mark each one **"Erledigt"** when handled. Actions are disabled while the
 affected event or hall has unsaved changes.
 
+**Payments** are merged one by one: if two workstations each add a payment to the same booking, both stay. If that is
+more than the price, the booking shows "X zu erstatten"; check which payment was really taken. Only a payment that
+both sides changed differently is a conflict. The dialog lists each such payment on its own (e.g. "Bar 15,00 € am
+14.12.2026", "(entfernt)" if one side removed it), and **"Meinen Wert übernehmen"** changes only this one. If two
+different bookings met on one seat, the payments stay with their booking, and the entry "Zahlungen" stands for the
+whole list.
+
 ### Locked entries
 
 An entry that is damaged without an intact copy (SYS-008) or was saved by a newer program version (SYS-009) is
 locked: it cannot be changed, and its seats appear blocked in the sales views. Use the "gesperrte Einträge" link in
 the footer to reset a damaged entry to its last readable state; for SYS-009 update the application on this
 computer (*Einstellungen → Info und Updates*, see [Updates](#updates)). Content that this version cannot process
-safely (for example a payment status it does not know) is locked the same way (SYS-009), although the file itself
+safely (for example a payment method it does not know) is locked the same way (SYS-009), although the file itself
 is intact.
 
 - **Deleting or switching** a presentation or event that has locked entries below it is rejected: SYS-009 for
@@ -424,5 +491,5 @@ after saving. The prefix names the entity:
 | `SPL-` | Seating plan | `SPL-001` name empty, `SPL-002` duplicate table, `SPL-004`/`SPL-005` overlaps |
 | `ROW-` | Table row | `ROW-001` letter used twice, `ROW-002` value out of range |
 | `TBL-` | Table | `TBL-001` duplicate seat number, `TBL-005` no row, `TBL-006` text size, `TBL-007` outside the hall |
-| `SEA-` | Seat / booking | `SEA-004` collected but not paid, `SEA-009` seat diameter, `SEA-010` no place, `SEA-020` paid amount differs |
-| `INP-` | Input field | `INP-001` not a number, `INP-002` not a date, `INP-003` not a time |
+| `SEA-` | Seat / booking | `SEA-004` collected but not paid, `SEA-009` seat diameter, `SEA-010` no place; payments, all warnings: `SEA-007` payments but no last name, `SEA-016` payment without a date, `SEA-018` date in the future (reservation, collection or a payment), `SEA-019` dates in the wrong order (the earliest payment counts; paying a rest after collection is fine), `SEA-020` the payments do not add up to the price, `SEA-021` amount of a payment beyond ±1.000 € (`SEA-013` is no longer issued) |
+| `INP-` | Input field | `INP-001` not a number, `INP-002` not a date, `INP-003` not a time, `INP-005` amount of a payment is 0 or empty, `INP-006` negative amount with several seats selected (`INP-004` is reserved) |

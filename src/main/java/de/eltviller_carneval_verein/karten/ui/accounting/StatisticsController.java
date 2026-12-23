@@ -24,7 +24,6 @@ import com.lowagie.text.pdf.PdfPTable;
 import com.lowagie.text.pdf.PdfWriter;
 
 import de.eltviller_carneval_verein.karten.model.Event;
-import de.eltviller_carneval_verein.karten.model.PaymentStatus;
 import de.eltviller_carneval_verein.karten.model.Presentation;
 import de.eltviller_carneval_verein.karten.repository.RepositoryListener;
 import de.eltviller_carneval_verein.karten.repository.StoreEventRepository;
@@ -107,9 +106,10 @@ public class StatisticsController implements ContentController, Exportable {
 	}
 
 	/**
-	 * Auslastung/Einnahmen zählen nur bezahlte Buchungen (dieselbe Definition wie
-	 * im Kassenabgleich: {@link PaymentStatus#isPaid()}), nicht nur reservierte;
-	 * Buchungen ohne Platz zählen mit.
+	 * Die Auslastung zählt bezahlte Buchungen ({@code Booking.isPaid()}, mit
+	 * Freikarten), nicht nur reservierte; die Einnahmen sind wie im Kassenabgleich
+	 * die Summe aller Zahlungen, auch teilweise bezahlter Buchungen
+	 * ({@link BookingTotals}). Buchungen ohne Platz zählen mit.
 	 * Das Event-Datum wird aus der frühesten Vorstellung abgeleitet, da Event
 	 * selbst kein eigenes Datum hat.
 	 */

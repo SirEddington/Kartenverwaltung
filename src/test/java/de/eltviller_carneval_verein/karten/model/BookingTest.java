@@ -4,6 +4,8 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
@@ -14,7 +16,9 @@ import java.util.List;
 import org.junit.jupiter.api.Test;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 
+import de.eltviller_carneval_verein.karten.repository.BookingPayments;
 import de.eltviller_carneval_verein.karten.repository.JsonMapperFactory;
 
 class BookingTest {
@@ -55,7 +59,7 @@ class BookingTest {
 	@Test
 	void hasData_ist_wahr_bei_Zahlstatus_und_bei_abgeholt() {
 		Booking paid = new Booking();
-		paid.setPaymentStatus(PaymentStatus.CASH);
+		TestPayments.pay(paid, PaymentStatus.CASH);
 		assertTrue(paid.hasData());
 
 		Booking collected = new Booking();
@@ -83,6 +87,7 @@ class BookingTest {
 	@Test
 	void getStatus_ist_FREE_RESERVED_oder_SOLD_wie_bei_Seat() {
 		Booking booking = new Booking();
+		booking.setPrice(1500); // mit Preis 0 wäre die reservierte Buchung eine Freikarte (KARV-199)
 		assertEquals(SeatStatus.FREE, booking.getStatus());
 		assertFalse(booking.isReserved());
 		assertFalse(booking.isPaid());
@@ -91,7 +96,7 @@ class BookingTest {
 		assertEquals(SeatStatus.RESERVED, booking.getStatus());
 		assertTrue(booking.isReserved());
 
-		booking.setPaymentStatus(PaymentStatus.CARD);
+		TestPayments.pay(booking, PaymentStatus.CARD);
 		assertEquals(SeatStatus.SOLD, booking.getStatus());
 		assertTrue(booking.isPaid());
 	}
@@ -99,15 +104,14 @@ class BookingTest {
 	@Test
 	void getStatus_bezahlt_ohne_Nachnamen_ist_SOLD() {
 		Booking booking = new Booking();
-		booking.setPaymentStatus(PaymentStatus.TRANSFER);
+		TestPayments.pay(booking, PaymentStatus.TRANSFER);
 		assertEquals(SeatStatus.SOLD, booking.getStatus());
 	}
 
 	@Test
-	void Zahlstatus_ist_standardmaessig_NONE() {
+	void eine_neue_Buchung_hat_keine_Zahlung() {
 		Booking booking = new Booking();
-		assertEquals(PaymentStatus.NONE, booking.getPaymentStatus());
-		assertEquals(PaymentStatus.NONE, booking.getPaymentStatusProperty().get());
+		assertEquals(List.of(), booking.getPayments());
 	}
 
 	@Test
@@ -209,12 +213,12 @@ class BookingTest {
 		Presentation presentation = new Presentation();
 		presentation.changePrice(2000);
 		Booking booking = presentation.addBooking();
-		assertNull(booking.getPaidCents(), "offen");
+		assertEquals(0, booking.getPaidCents(), "ohne Zahlung 0 (KARV-199, bisher null)");
 
-		booking.setPaymentStatus(PaymentStatus.CASH);
+		TestPayments.pay(booking, PaymentStatus.CASH);
 		assertEquals(Integer.valueOf(2000), booking.getPaidCents());
 
-		booking.setPaidAmount(1500);
+		booking.setPayments(List.of(new Payment(Payment.V1_ID, PaymentStatus.CASH, 1500, null)));
 		assertEquals(Integer.valueOf(1500), booking.getPaidCents());
 	}
 
@@ -294,25 +298,26 @@ class BookingTest {
 	void verkaufsdaten_werden_gespeichert_und_geladen() throws IOException {
 		Booking booking = bookingAt("A", 3, 1);
 		booking.setReservationDate(LocalDate.of(2026, 10, 1));
-		booking.setPaymentDate(LocalDate.of(2026, 10, 20));
+		Payment payment = TestPayments.add(booking, PaymentStatus.CASH, null, LocalDate.of(2026, 10, 20));
 		booking.setCollectionDate(LocalDate.of(2026, 11, 7));
 		ObjectMapper mapper = JsonMapperFactory.create();
 
 		String json = mapper.writeValueAsString(booking);
 		Booking loaded = mapper.readValue(json, Booking.class);
 
-		assertEquals("2026-10-20", mapper.readTree(json).path("paymentDate").asText(), json);
+		// das Datum der Zahlung steht an der Zahlung (KARV-199)
+		assertEquals("2026-10-20", mapper.readTree(json).at("/payments/0/date").asText(), json);
 		assertEquals(LocalDate.of(2026, 10, 1), loaded.getReservationDate());
-		assertEquals(LocalDate.of(2026, 10, 20), loaded.getPaymentDate());
+		assertEquals(List.of(payment), loaded.getPayments());
 		assertEquals(LocalDate.of(2026, 11, 7), loaded.getCollectionDate());
 	}
 
 	@Test
-	void aeltere_Datei_ohne_verkaufsdaten_laedt_mit_null() throws IOException {
-		Booking loaded = JsonMapperFactory.create().readValue("{\"lastName\":\"Müller\",\"paymentStatus\":\"CASH\"}", Booking.class);
+	void aeltere_Datei_ohne_verkaufsdaten_und_paidAmount_laedt_mit_null() throws IOException {
+		Booking loaded = readOld("{\"lastName\":\"Müller\",\"paymentStatus\":\"CASH\"}");
 
 		assertNull(loaded.getReservationDate());
-		assertNull(loaded.getPaymentDate());
+		assertEquals(List.of(new Payment(Payment.V1_ID, PaymentStatus.CASH, null, null)), loaded.getPayments());
 		assertNull(loaded.getCollectionDate());
 		assertEquals("Müller", loaded.getLastName());
 	}
@@ -320,33 +325,31 @@ class BookingTest {
 	@Test
 	void paidAmount_wird_gespeichert_und_geladen() throws IOException {
 		Booking booking = bookingAt("A", 3, 1);
-		booking.setPaymentStatus(PaymentStatus.CASH);
-		booking.setPaidAmount(1750);
+		Payment payment = TestPayments.add(booking, PaymentStatus.CASH, 1750, null);
 		ObjectMapper mapper = JsonMapperFactory.create();
 
 		String json = mapper.writeValueAsString(booking);
 		Booking loaded = mapper.readValue(json, Booking.class);
 
-		assertEquals(1750, mapper.readTree(json).path("paidAmount").asInt(), json);
-		assertEquals(Integer.valueOf(1750), loaded.getPaidAmount());
+		// der Betrag steht an der Zahlung (KARV-199)
+		assertEquals(1750, mapper.readTree(json).at("/payments/0/amount").asInt(), json);
+		assertEquals(List.of(payment), loaded.getPayments());
 	}
 
-	@Test
-	void aeltere_Datei_ohne_paidAmount_laedt_mit_null() throws IOException {
-		Booking loaded = JsonMapperFactory.create().readValue("{\"lastName\":\"Müller\",\"paymentStatus\":\"CASH\"}", Booking.class);
-
-		assertNull(loaded.getPaidAmount());
+	/** Liest eine Buchung aus v1.1 wie der Mapper: erst umgewandelt (KARV-199). */
+	private static Booking readOld(String json) throws IOException {
+		ObjectMapper mapper = JsonMapperFactory.create();
+		return mapper.treeToValue(BookingPayments.upgraded((ObjectNode) mapper.readTree(json)), Booking.class);
 	}
 
 	@Test
 	void clearCustomerData_leert_paidAmount() {
 		Booking booking = bookingAt("A", 3, 1);
-		booking.setPaymentStatus(PaymentStatus.CASH);
-		booking.setPaidAmount(1750);
+		TestPayments.add(booking, PaymentStatus.CASH, 1750, null);
 
 		booking.clearCustomerData();
 
-		assertNull(booking.getPaidAmount());
+		assertEquals(List.of(), booking.getPayments());
 	}
 
 	@Test
@@ -361,7 +364,7 @@ class BookingTest {
 		assertFalse(reserved.hasLeftovers(), "reserviert");
 
 		Booking paid = new Booking();
-		paid.setPaymentStatus(PaymentStatus.CASH);
+		TestPayments.pay(paid, PaymentStatus.CASH);
 		assertFalse(paid.hasLeftovers(), "bezahlt");
 
 		Booking empty = new Booking();
@@ -386,13 +389,13 @@ class BookingTest {
 		booking.setFirstName("Anna");
 		booking.setEMail("a@b.de");
 		booking.setComment("Notiz");
-		booking.setPaymentStatus(PaymentStatus.CARD);
+		TestPayments.pay(booking, PaymentStatus.CARD);
 		booking.setCollected(true);
 		assertEquals(List.of("Nachname", "Vorname", "E-Mail", "Kommentar", "Zahlung", "abgeholt"), booking.dataLabels());
 
 		// je Feld allein: hasData und dataLabels stimmen überein
 		for (java.util.function.Consumer<Booking> field : List.<java.util.function.Consumer<Booking>>of(b -> b.setLastName("M"),
-				b -> b.setFirstName("A"), b -> b.setEMail("a@b.de"), b -> b.setComment("N"), b -> b.setPaymentStatus(PaymentStatus.CASH),
+				b -> b.setFirstName("A"), b -> b.setEMail("a@b.de"), b -> b.setComment("N"), b -> TestPayments.pay(b, PaymentStatus.CASH),
 				b -> b.setCollected(true))) {
 			Booking single = new Booking();
 			field.accept(single);
@@ -406,7 +409,7 @@ class BookingTest {
 		Booking booking = new Booking();
 		booking.setComment("Rest");
 		assertFalse(booking.isTaken());
-		booking.setPaymentStatus(PaymentStatus.TRANSFER);
+		TestPayments.pay(booking, PaymentStatus.TRANSFER);
 		assertTrue(booking.isTaken());
 	}
 
@@ -440,13 +443,14 @@ class BookingTest {
 	void copy_uebernimmt_die_verkaufsdaten() {
 		Booking booking = bookingAt("A", 3, 2);
 		booking.setReservationDate(LocalDate.of(2026, 10, 1));
-		booking.setPaymentDate(LocalDate.of(2026, 10, 2));
+		// das Datum der Zahlung steht an der Zahlung (KARV-199)
+		Payment payment = TestPayments.add(booking, PaymentStatus.CASH, null, LocalDate.of(2026, 10, 2));
 		booking.setCollectionDate(LocalDate.of(2026, 10, 3));
 
 		Booking copy = booking.copy();
 
 		assertEquals(LocalDate.of(2026, 10, 1), copy.getReservationDate());
-		assertEquals(LocalDate.of(2026, 10, 2), copy.getPaymentDate());
+		assertEquals(List.of(payment), copy.getPayments());
 		assertEquals(LocalDate.of(2026, 10, 3), copy.getCollectionDate());
 	}
 
@@ -454,7 +458,6 @@ class BookingTest {
 	void ein_datum_allein_zaehlt_nicht_als_daten() {
 		Booking booking = bookingAt("A", 3, 2);
 		booking.setReservationDate(LocalDate.of(2026, 10, 1));
-		booking.setPaymentDate(LocalDate.of(2026, 10, 2));
 		booking.setCollectionDate(LocalDate.of(2026, 10, 3));
 
 		assertFalse(booking.hasData());
@@ -467,8 +470,7 @@ class BookingTest {
 		booking.setCategory("Premium");
 		booking.setWheelchairAccessible(true);
 		booking.setPrice(1800);
-		booking.setPaymentStatus(PaymentStatus.CASH);
-		booking.setPaidAmount(1234);
+		Payment payment = TestPayments.add(booking, PaymentStatus.CASH, 1234, null);
 		booking.setCollected(true);
 		booking.setLastName("Müller");
 		booking.setFirstName("Anna");
@@ -486,8 +488,7 @@ class BookingTest {
 		assertEquals("Premium", copy.getCategory());
 		assertTrue(copy.isWheelchairAccessible());
 		assertEquals(Integer.valueOf(1800), copy.getPrice());
-		assertEquals(PaymentStatus.CASH, copy.getPaymentStatus());
-		assertEquals(Integer.valueOf(1234), copy.getPaidAmount());
+		assertEquals(List.of(payment), copy.getPayments());
 		assertTrue(copy.isCollected());
 		assertEquals("Müller", copy.getLastName());
 		assertEquals("Anna", copy.getFirstName());
@@ -517,4 +518,213 @@ class BookingTest {
 		assertTrue(withoutId.getId() != null && !withoutId.getId().isBlank());
 		assertTrue(nullId.getId() != null && !nullId.getId().isBlank());
 	}
+
+	// Zahlungen (KARV-199) -->
+	private static final LocalDate DAY = LocalDate.of(2026, 12, 14);
+
+	/** Eine Buchung in einer Vorstellung mit Standardpreis 15,00 €, ohne Einzelpreis. */
+	private static Booking atStandardPrice() {
+		Presentation presentation = new Presentation();
+		presentation.setPrice(1500);
+		return presentation.addBooking();
+	}
+
+	private static Payment payment(PaymentStatus method, Integer amount, LocalDate date) {
+		return new Payment(Payment.newId(), method, amount, date);
+	}
+
+	@Test
+	void paidWhenSumMatchesPrice() {
+		Booking booking = atStandardPrice();
+		booking.setLastName("Müller");
+		booking.setPayments(List.of(payment(PaymentStatus.CARD, 1500, DAY)));
+
+		assertTrue(booking.isPaid());
+		assertEquals(SeatStatus.SOLD, booking.getStatus());
+		assertEquals(1500, booking.getPaidCents());
+		assertEquals(0, booking.getOpenCents());
+	}
+
+	@Test
+	void partialIsReservedNotPaid() {
+		Booking booking = atStandardPrice();
+		booking.setLastName("Müller");
+		booking.setPayments(List.of(payment(PaymentStatus.CARD, 1000, DAY)));
+
+		assertFalse(booking.isPaid());
+		assertEquals(500, booking.getOpenCents());
+		assertEquals(SeatStatus.RESERVED, booking.getStatus());
+	}
+
+	@Test
+	void refundDueIsReserved() {
+		Booking booking = atStandardPrice();
+		booking.setLastName("Müller");
+		booking.setPayments(List.of(payment(PaymentStatus.CARD, 2000, DAY)));
+
+		assertFalse(booking.isPaid());
+		assertEquals(-500, booking.getOpenCents());
+		assertEquals(SeatStatus.RESERVED, booking.getStatus());
+	}
+
+	@Test
+	void amountlessCountsAsPrice() {
+		Booking booking = atStandardPrice();
+		booking.setPayments(List.of(payment(PaymentStatus.CASH, null, null)));
+
+		assertEquals(1500, booking.getPaidCents());
+		assertEquals(0, booking.getOpenCents());
+		assertTrue(booking.isPaid());
+	}
+
+	@Test
+	void freeTicket() {
+		Booking booking = atStandardPrice();
+		booking.setPrice(0);
+		booking.setLastName("Müller");
+
+		assertTrue(booking.isPaid());
+		assertTrue(booking.isFreeTicket());
+		assertEquals(SeatStatus.SOLD, booking.getStatus());
+		assertEquals(0, booking.getPaidCents());
+
+		booking.setLastName(null);
+		assertFalse(booking.isPaid());
+		assertFalse(booking.isFreeTicket());
+		assertEquals(SeatStatus.FREE, booking.getStatus());
+	}
+
+	@Test
+	void zeroPaymentAtZeroPriceIsPaid() {
+		Booking booking = atStandardPrice();
+		booking.setPrice(0);
+		booking.setLastName("Müller");
+		booking.setPayments(List.of(payment(PaymentStatus.CASH, 0, DAY)));
+
+		assertTrue(booking.isPaid());
+		assertFalse(booking.isFreeTicket(), "mit Zahlung keine Freikarte");
+		assertEquals(SeatStatus.SOLD, booking.getStatus());
+	}
+
+	@Test
+	void paidWithoutNameIsPaid() {
+		Booking booking = atStandardPrice();
+		booking.setPayments(List.of(payment(PaymentStatus.CASH, 1500, DAY)));
+
+		assertTrue(booking.isPaid());
+		assertEquals(SeatStatus.SOLD, booking.getStatus());
+	}
+
+	@Test
+	void partialPaymentWithoutNameIsNoLeftover() {
+		Booking booking = atStandardPrice();
+		booking.setPayments(List.of(payment(PaymentStatus.CARD, 500, DAY)));
+
+		assertEquals(SeatStatus.RESERVED, booking.getStatus());
+		assertTrue(booking.isTaken());
+		assertFalse(booking.hasLeftovers());
+	}
+
+	@Test
+	void methodsInFirstOrderWithoutRepeats() {
+		Booking booking = atStandardPrice();
+		assertEquals(List.of(), booking.getPaymentMethods());
+
+		booking.setPayments(List.of(payment(PaymentStatus.CASH, 500, DAY), payment(PaymentStatus.CARD, 500, DAY),
+				payment(PaymentStatus.CASH, 500, DAY)));
+
+		assertEquals(List.of(PaymentStatus.CASH, PaymentStatus.CARD), booking.getPaymentMethods());
+	}
+
+	@Test
+	void lastAndFirstPaymentDate() {
+		Booking booking = atStandardPrice();
+		assertNull(booking.getLastPaymentDate());
+		assertNull(booking.getFirstPaymentDate());
+
+		booking.setPayments(List.of(payment(PaymentStatus.CASH, 500, DAY), payment(PaymentStatus.CARD, 500, null),
+				payment(PaymentStatus.CASH, 500, DAY.minusDays(3)), payment(PaymentStatus.CASH, 500, DAY.plusDays(2))));
+
+		assertEquals(DAY.plusDays(2), booking.getLastPaymentDate());
+		assertEquals(DAY.minusDays(3), booking.getFirstPaymentDate());
+	}
+
+	@Test
+	void hasDataWithPayments() {
+		Booking booking = new Booking();
+		booking.setPayments(List.of(payment(PaymentStatus.CASH, 500, DAY)));
+		assertTrue(booking.hasData());
+
+		booking.setPayments(List.of());
+		assertFalse(booking.hasData());
+	}
+
+	@Test
+	void clearCustomerDataEmptiesPayments() {
+		Booking booking = atStandardPrice();
+		booking.setPayments(List.of(payment(PaymentStatus.CASH, 500, DAY)));
+
+		booking.clearCustomerData();
+
+		assertEquals(List.of(), booking.getPayments());
+		assertEquals(0, booking.getPaidCents());
+	}
+
+	@Test
+	void dataLabelsNamePayment() {
+		Booking booking = new Booking();
+		booking.setPayments(List.of(payment(PaymentStatus.CARD, 500, DAY)));
+
+		assertEquals(List.of("Zahlung"), booking.dataLabels());
+	}
+
+	@Test
+	void paymentsAreReadOnlyAndSetPaymentsCopies() {
+		Booking booking = new Booking();
+		List<Payment> given = new ArrayList<>(List.of(payment(PaymentStatus.CASH, 500, DAY)));
+		booking.setPayments(given);
+		given.clear();
+
+		assertEquals(1, booking.getPayments().size());
+		assertThrows(UnsupportedOperationException.class, () -> booking.getPayments().clear());
+	}
+
+	@Test
+	void paymentsAreWrittenOnlyWhenNotEmpty() throws IOException {
+		ObjectMapper mapper = JsonMapperFactory.create();
+		Booking booking = new Booking();
+		assertFalse(mapper.valueToTree(booking).has("payments"));
+
+		booking.setPayments(List.of(new Payment("z1", PaymentStatus.CARD, 1500, DAY)));
+		Booking loaded = mapper.readValue(mapper.writeValueAsString(booking), Booking.class);
+
+		assertEquals(booking.getPayments(), loaded.getPayments());
+		assertFalse(mapper.valueToTree(loaded).has("paymentStatus"));
+	}
+
+	/** Eine Kopie rechnet mit dem Preis ihrer Vorstellung, ohne in deren Liste zu stehen (Review-Schwerpunkt 2). */
+	@Test
+	void copyKeepsPresentationForPriceButStaysOutOfItsList() {
+		Booking booking = atStandardPrice();
+		booking.setPayments(List.of(payment(PaymentStatus.CASH, 1500, DAY)));
+
+		Booking copy = booking.copy();
+
+		assertSame(booking.getParent(), copy.getParent());
+		assertTrue(copy.isPaid());
+		assertEquals(SeatStatus.SOLD, copy.getStatus());
+		assertEquals(List.of(booking), booking.getParent().getBookings());
+	}
+	/** {@code hasPayments} ist abgeleitet und steht nicht in der Datei. */
+	@Test
+	void hasPaymentsFollowsTheListAndIsNotStored() {
+		Booking booking = atStandardPrice();
+		assertFalse(booking.hasPayments());
+
+		booking.setPayments(List.of(payment(PaymentStatus.CASH, 500, DAY)));
+
+		assertTrue(booking.hasPayments());
+		assertFalse(JsonMapperFactory.create().valueToTree(booking).has("hasPayments"));
+	}
+	// <-- Zahlungen
 }

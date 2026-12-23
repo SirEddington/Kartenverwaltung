@@ -2,15 +2,18 @@ package de.eltviller_carneval_verein.karten.validation;
 
 import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
+import java.util.function.Supplier;
 import java.util.regex.Pattern;
 
 import de.eltviller_carneval_verein.karten.model.Booking;
+import de.eltviller_carneval_verein.karten.model.Payment;
 import de.eltviller_carneval_verein.karten.util.MoneyFormat;
+import de.eltviller_carneval_verein.karten.util.PaymentTexts;
 
 /**
  * Plausibilitätsprüfungen für eine Buchung (Kürzel SEA, siehe {@link SeatIssue}): die Verkaufsregeln (Preis, abgeholt,
- * E-Mail, bezahlt ohne Namen, gezahlter Betrag weicht ab) und die Zuordnung zu einem Platz. Die Meldungen nennen die Buchung
- * ({@link EntityLabels#booking}). Aufbau wie bei {@link SeatValidator}.
+ * E-Mail, Zahlungen ohne Namen, gezahlter Betrag weicht ab, Betrag und Datum je Zahlung) und die Zuordnung zu einem
+ * Platz. Die Meldungen nennen die Buchung ({@link EntityLabels#booking}). Aufbau wie bei {@link SeatValidator}.
  */
 public final class BookingValidator {
 
@@ -48,6 +51,7 @@ public final class BookingValidator {
 		validateCollectedWithoutPayment();
 		validateEmail();
 		validatePaidAmount();
+		validatePaymentAmounts();
 		validatePaidWithoutName();
 		validateDates();
 		validateAssigned();
@@ -57,19 +61,27 @@ public final class BookingValidator {
 	/**
 	 * Die Daten der Verkaufsaktionen: ein Datum ohne Aktion und eine Aktion ohne Datum (beides Warnungen; fehlt die
 	 * Aktion und das Datum, ist alles in Ordnung), ein Datum in der Zukunft und die Reihenfolge Reservierung,
-	 * Bezahlung, Abholung (nur für Paare, bei denen beide Daten da sind).
+	 * Bezahlung, Abholung (nur für Paare, bei denen beide Daten da sind). Jede Zahlung trägt ihr eigenes Datum; für die
+	 * Reihenfolge zählt die früheste, eine Nachzahlung nach der Abholung ist erlaubt.
 	 */
 	private void validateDates() {
 		checkDate(booking.getReservationDate(), booking.isReserved(), SeatIssue.RESERVATION_DATE_WITHOUT_ACTION, SeatIssue.RESERVATION_DATE_MISSING);
-		checkDate(booking.getPaymentDate(), booking.isPaid(), SeatIssue.PAYMENT_DATE_WITHOUT_ACTION, SeatIssue.PAYMENT_DATE_MISSING);
+		for (Payment payment : booking.getPayments()) {
+			if (payment.getDate() == null) {
+				result.add(SeatIssue.PAYMENT_DATE_MISSING.toIssue(EntityLabels.booking(booking), PaymentTexts.shortText(payment)));
+			}
+		}
 		checkDate(booking.getCollectionDate(), booking.isCollected(), SeatIssue.COLLECTION_DATE_WITHOUT_ACTION, SeatIssue.COLLECTION_DATE_MISSING);
 
-		checkFuture(RESERVATION_DATE, booking.getReservationDate());
-		checkFuture(PAYMENT_DATE, booking.getPaymentDate());
-		checkFuture(COLLECTION_DATE, booking.getCollectionDate());
+		checkFuture(() -> RESERVATION_DATE, booking.getReservationDate());
+		for (Payment payment : booking.getPayments()) {
+			checkFuture(() -> "Datum der Zahlung " + PaymentTexts.shortText(payment), payment.getDate());
+		}
+		checkFuture(() -> COLLECTION_DATE, booking.getCollectionDate());
 
-		checkOrder(PAYMENT_DATE, booking.getPaymentDate(), RESERVATION_DATE, booking.getReservationDate());
-		checkOrder(COLLECTION_DATE, booking.getCollectionDate(), PAYMENT_DATE, booking.getPaymentDate());
+		LocalDate firstPayment = booking.getFirstPaymentDate();
+		checkOrder(PAYMENT_DATE, firstPayment, RESERVATION_DATE, booking.getReservationDate());
+		checkOrder(COLLECTION_DATE, booking.getCollectionDate(), PAYMENT_DATE, firstPayment);
 		checkOrder(COLLECTION_DATE, booking.getCollectionDate(), RESERVATION_DATE, booking.getReservationDate());
 	}
 
@@ -81,9 +93,10 @@ public final class BookingValidator {
 		}
 	}
 
-	private void checkFuture(String name, LocalDate date) {
+	/** Meldet ein Datum in der Zukunft; {@code name} wird nur dann gebraucht. */
+	private void checkFuture(Supplier<String> name, LocalDate date) {
 		if (date != null && date.isAfter(today)) {
-			result.add(SeatIssue.DATE_IN_FUTURE.toIssue(EntityLabels.booking(booking), name, DATE_FORMAT.format(date)));
+			result.add(SeatIssue.DATE_IN_FUTURE.toIssue(EntityLabels.booking(booking), name.get(), DATE_FORMAT.format(date)));
 		}
 	}
 
@@ -127,25 +140,38 @@ public final class BookingValidator {
 	}
 
 	/**
-	 * Der gezahlte Betrag weicht vom geltenden Preis ab (Preis nach dem Bezahlen geändert, hier oder auf einem anderen
-	 * Rechner). Ein älterer Stand ohne Betrag wird nicht gemeldet.
+	 * Die Summe der Zahlungen weicht vom geltenden Preis ab: teilweise bezahlt, zu erstatten oder der Preis wurde nach
+	 * dem Bezahlen geändert (hier oder auf einem anderen Rechner). Eine Zahlung ohne Betrag (aus v1.1) zählt mit dem
+	 * geltenden Preis.
 	 */
 	private void validatePaidAmount() {
-		Integer paid = booking.getPaidAmount();
+		int paid = booking.getPaidCents();
 		int price = booking.getEffectivePrice();
-		if (booking.isPaid() && paid != null && paid != price) {
+		if (booking.hasPayments() && paid != price) {
 			result.add(SeatIssue.PAID_AMOUNT_DIFFERS.toIssue(EntityLabels.booking(booking), MoneyFormat.formatCents(paid),
 					MoneyFormat.formatCents(price)));
 		}
 	}
 
 	/**
-	 * Eine bezahlte Buchung sollte einen Nachnamen haben (an der Abendkasse nicht zwingend, deshalb nur eine Warnung). Es
-	 * zählt der Nachname, weil auch {@link Booking#isReserved()} danach entscheidet.
+	 * Der Betrag jeder Zahlung liegt innerhalb der Preisgrenze, als Erstattung auch negativ. Nur eine Warnung: v1.1 hat
+	 * den gezahlten Betrag ohne Grenze angenommen, ein Fehler sperrte das Speichern des ganzen Events.
+	 */
+	private void validatePaymentAmounts() {
+		for (Payment payment : booking.getPayments()) {
+			Integer amount = payment.getAmount();
+			if (amount != null && Math.abs(amount.longValue()) > MAX_PRICE_CENTS) {
+				result.add(SeatIssue.PAYMENT_AMOUNT_INVALID.toIssue(EntityLabels.booking(booking), MoneyFormat.formatCents(amount)));
+			}
+		}
+	}
+
+	/**
+	 * Eine Buchung mit Zahlungen sollte einen Nachnamen haben (an der Abendkasse nicht zwingend, deshalb nur eine
+	 * Warnung). Es zählt der Nachname, weil auch {@link Booking#isReserved()} danach entscheidet.
 	 */
 	private void validatePaidWithoutName() {
-		String lastName = booking.getLastName();
-		if (booking.isPaid() && (lastName == null || lastName.isBlank())) {
+		if (booking.hasPayments() && !booking.isReserved()) {
 			result.add(SeatIssue.PAID_WITHOUT_NAME.toIssue(EntityLabels.booking(booking)));
 		}
 	}

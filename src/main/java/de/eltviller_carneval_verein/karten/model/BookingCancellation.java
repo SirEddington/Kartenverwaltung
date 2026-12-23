@@ -33,7 +33,6 @@ public final class BookingCancellation {
 	 */
 	public static Booking withLastName(Booking booking, String lastName) {
 		Booking after = booking.copy();
-		after.setParent(booking.getParent());
 		after.setLastName(lastName);
 		return after;
 	}

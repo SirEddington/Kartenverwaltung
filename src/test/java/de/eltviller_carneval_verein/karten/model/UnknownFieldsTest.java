@@ -102,6 +102,28 @@ class UnknownFieldsTest {
 	}
 
 	@Test
+	void payment_keepsUnknownFieldThroughReadAndWrite() throws Exception {
+		assertKeepsUnknownField(Payment.class, "{\"id\":\"z1\",\"method\":\"CASH\"," + UNKNOWN_FIELD_JSON + "}");
+		JsonNode booking = roundTrip(Booking.class, "{\"id\":\"b1\",\"payments\":[{\"id\":\"z1\",\"method\":\"CASH\"," + UNKNOWN_FIELD_JSON
+				+ "}]}");
+		assertEquals(mapper.readTree("{\"a\":1}"), booking.at("/payments/0/" + NEW_FIELD), booking.toString());
+	}
+
+	/** Die alten Zahlfelder sind verbrannt: Sie landen nie in den unbekannten Feldern, sonst trüge jede alte Buchung Daten. */
+	@Test
+	void oldPaymentKeysNeverLandInUnknownFields() throws Exception {
+		Booking booking = mapper.readValue("{\"id\":\"b1\",\"paymentStatus\":\"NONE\",\"paidAmount\":null,\"paymentDate\":null}",
+				Booking.class);
+
+		assertTrue(booking.getUnknown().isEmpty(), booking.getUnknown().asMap().toString());
+		assertFalse(booking.hasData());
+		JsonNode written = mapper.valueToTree(booking);
+		for (String name : List.of("paymentStatus", "paidAmount", "paymentDate")) {
+			assertFalse(written.has(name), name + ": " + written);
+		}
+	}
+
+	@Test
 	void unknownFieldInsideNestedObjectsSurvives() throws Exception {
 		String json = "{\"id\":\"h1\",\"hallObjects\":[{\"id\":\"o1\"," + UNKNOWN_FIELD_JSON + "}],\"seatingPlans\":[{\"id\":\"p1\","
 				+ "\"rows\":[{\"id\":\"r1\"," + UNKNOWN_FIELD_JSON + "}],\"tables\":[{\"id\":\"t1\"," + UNKNOWN_FIELD_JSON + ",\"seats\":[{\"id\":\"s1\","
@@ -218,7 +240,7 @@ class UnknownFieldsTest {
 		assertFalse(Requires.satisfied(mapper.readTree("{}")));
 		assertFalse(Requires.satisfied(mapper.readTree("0")));
 		assertEquals("requires", Requires.KEY);
-		assertEquals(Set.of("cashRegisters"), Requires.KNOWN);
+		assertEquals(Set.of("cashRegisters", "payments"), Requires.KNOWN);
 		assertEquals("cashRegisters", Requires.CASH_REGISTERS);
 		assertTrue(Requires.satisfied(mapper.readTree("[\"cashRegisters\"]")));
 		assertFalse(Requires.satisfied(mapper.readTree("[\"cashRegisters\",\"x-test-merkmal\"]")));
@@ -238,9 +260,9 @@ class UnknownFieldsTest {
 	@Test
 	void unknownKeysNeverOverlapBeanProperties() throws Exception {
 		List<Class<?>> types = List.of(Hall.class, HallObject.class, SeatingPlan.class, TableRow.class, Table.class, Seat.class, Event.class,
-				Presentation.class, Booking.class);
+				Presentation.class, Booking.class, Payment.class);
 		for (Class<?> type : types) {
-			Object fresh = type.getDeclaredConstructor().newInstance();
+			Object fresh = JsonKeysTest.fresh(type);
 			JsonNode freshJson = mapper.valueToTree(fresh);
 			Set<String> beanNames = new HashSet<>();
 			freshJson.fieldNames().forEachRemaining(beanNames::add);

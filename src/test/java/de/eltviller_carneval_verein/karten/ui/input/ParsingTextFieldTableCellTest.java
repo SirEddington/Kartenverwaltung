@@ -16,6 +16,7 @@ import de.eltviller_carneval_verein.karten.ui.StatusLabel;
 import javafx.application.Platform;
 import javafx.beans.property.SimpleObjectProperty;
 import javafx.beans.property.SimpleStringProperty;
+import javafx.event.ActionEvent;
 import javafx.event.Event;
 import javafx.scene.Node;
 import javafx.scene.Scene;
@@ -326,6 +327,49 @@ class ParsingTextFieldTableCellTest {
 
 		assertEquals(TODAY, dates[0]);
 		assertEquals(LocalDate.of(2026, 1, 1), dates[1]);
+	}
+
+	/** Ein lesbarer, aber abgelehnter Wert (Betrag 0): Der Commit-Handler läuft nicht, die Zelle zeigt den alten Wert. */
+	@Test
+	void rejectedValueIsNotCommittedByEnterNorByTheTable() throws Exception {
+		String[] result = onFx(() -> {
+			TableView<TextRow> table = new TableView<>();
+			table.setEditable(true);
+			TableColumn<TextRow, String> column = new TableColumn<>("Betrag");
+			column.setEditable(true);
+			column.setCellValueFactory(cell -> new SimpleStringProperty(cell.getValue().text));
+			column.setCellFactory(ParsingTextFieldTableCell.forTableColumn(new DefaultStringConverter(), InputIssue.NOT_A_NUMBER, "Betrag", row -> null,
+					null, text -> "0".equals(text) ? InputIssue.ZERO_AMOUNT : null));
+			int[] commits = new int[1];
+			column.setOnEditCommit(edit -> {
+				commits[0]++;
+				edit.getRowValue().text = edit.getNewValue();
+			});
+			table.getColumns().add(column);
+			table.getItems().addAll(new TextRow("15", true));
+			// Die Meldung INP-005 braucht eine sichtbare Fußzeile, sonst öffnet StatusMessage einen Dialog und wartet
+			Stage stage = new Stage();
+			stage.setOpacity(0);
+			stage.setScene(new Scene(new VBox(table, new StatusLabel()), 300, 200));
+			stage.show();
+			try {
+				ParsingTextFieldTableCell<?, ?> cell = typeInto(table, 0, "0");
+				Event.fireEvent(cell.getGraphic(), new ActionEvent());
+				String shown = cell.getText();
+				typeInto(table, 0, "0");
+				table.edit(-1, null);
+				String afterClick = table.getItems().get(0).text + "|" + commits[0];
+				typeInto(table, 0, "-3");
+				table.edit(-1, null);
+				return new String[] { shown, afterClick, table.getItems().get(0).text + "|" + commits[0] };
+			} finally {
+				stage.hide();
+			}
+		});
+
+		assertEquals("15", result[0], "die Zelle zeigt wieder den alten Wert");
+		assertEquals("15|0", result[1]);
+		assertEquals("-3|1", result[2], "ein erlaubter Wert wird übernommen");
 	}
 
 	@Test

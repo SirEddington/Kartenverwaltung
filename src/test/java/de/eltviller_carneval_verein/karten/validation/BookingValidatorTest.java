@@ -5,13 +5,17 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.time.LocalDate;
+import java.util.List;
 
 import org.junit.jupiter.api.Test;
 
 import de.eltviller_carneval_verein.karten.model.Booking;
 import de.eltviller_carneval_verein.karten.model.Event;
+import de.eltviller_carneval_verein.karten.model.Payment;
 import de.eltviller_carneval_verein.karten.model.PaymentStatus;
 import de.eltviller_carneval_verein.karten.model.Presentation;
+import de.eltviller_carneval_verein.karten.model.TestPayments;
+import de.eltviller_carneval_verein.karten.util.MoneyFormat;
 
 class BookingValidatorTest {
 
@@ -39,15 +43,30 @@ class BookingValidatorTest {
 		assertTrue(BookingValidator.validate(booking()).isEmpty());
 	}
 
-	/** Bezahlt (bar) mit Namen und Daten, damit nur die Prüfung des Betrags etwas melden kann. */
-	private static Booking paid(Integer price, Integer paidAmount) {
+	/** Eine Zahlung in bar mit neuer Kennung. */
+	private static Payment cash(Integer amount, LocalDate date) {
+		return new Payment(Payment.newId(), PaymentStatus.CASH, amount, date);
+	}
+
+	/** Reserviert, mit diesen Zahlungen (Standardpreis 12,50 €). */
+	private static Booking reservedWith(Payment... payments) {
 		Booking booking = booking();
 		booking.setLastName("Müller");
-		booking.setReservationDate(LocalDate.of(2026, 10, 1));
-		booking.setPaymentStatus(PaymentStatus.CASH);
-		booking.setPaymentDate(LocalDate.of(2026, 10, 2));
+		booking.setReservationDate(PAST);
+		booking.setPayments(List.of(payments));
+		return booking;
+	}
+
+	/** Die Meldungen mit diesem Code. */
+	private static List<String> messages(Booking booking, String code) {
+		return BookingValidator.validate(booking, TODAY).getIssues().stream().filter(issue -> issue.code().equals(code))
+				.map(ValidationIssue::message).toList();
+	}
+
+	/** Bezahlt (bar) mit Namen und Daten, damit nur die Prüfung des Betrags etwas melden kann. */
+	private static Booking paid(Integer price, Integer paidAmount) {
+		Booking booking = reservedWith(cash(paidAmount, LocalDate.of(2026, 10, 2)));
 		booking.setPrice(price);
-		booking.setPaidAmount(paidAmount);
 		return booking;
 	}
 
@@ -67,9 +86,137 @@ class BookingValidatorTest {
 		assertTrue(BookingValidator.validate(paid(null, 1250), today).isEmpty(), "gleich dem Standardpreis");
 		assertTrue(BookingValidator.validate(paid(2500, null), today).isEmpty(), "älterer Stand ohne Betrag");
 
-		Booking open = booking();
-		open.setPaidAmount(2000);
-		assertTrue(BookingValidator.validate(open, today).isEmpty(), "offen");
+		assertTrue(BookingValidator.validate(booking(), today).isEmpty(), "offen");
+	}
+
+	@Test
+	void sea004ForCollectedPartial() {
+		Booking booking = reservedWith(cash(500, PAST));
+		booking.setCollected(true);
+		booking.setCollectionDate(PAST);
+
+		assertEquals(List.of("Prunksitzung, Tisch A3, Sitz 2 ist als abgeholt markiert, aber nicht bezahlt."),
+				messages(booking, "SEA-004"));
+	}
+
+	@Test
+	void sea004NotForCollectedFreeTicket() {
+		Booking booking = reservedWith();
+		booking.setPrice(0);
+		booking.setCollected(true);
+		booking.setCollectionDate(PAST);
+
+		assertTrue(BookingValidator.validate(booking, TODAY).isEmpty());
+	}
+
+	@Test
+	void sea007ForPartialWithoutName() {
+		Booking booking = booking();
+		booking.setPayments(List.of(cash(500, PAST)));
+
+		for (String lastName : new String[] { null, "   " }) {
+			booking.setLastName(lastName);
+			assertEquals(List.of("Prunksitzung, Tisch A3, Sitz 2 hat Zahlungen, aber keinen Nachnamen."),
+					messages(booking, "SEA-007"), "Nachname '" + lastName + "'");
+		}
+	}
+
+	/** Ein Bezahldatum ohne Zahlung gibt es seit den Zahlungslisten nicht mehr; der Code bleibt vergeben. */
+	@Test
+	void sea013NeverReported() {
+		Booking refunded = reservedWith(cash(1250, PAST), cash(-1250, PAST));
+		for (Booking booking : List.of(booking(), reservedWith(), reservedWith(cash(500, null)), refunded)) {
+			assertEquals(List.of(), messages(booking, "SEA-013"), booking.getPayments().toString());
+		}
+		assertEquals("SEA-013", SeatIssue.PAYMENT_DATE_WITHOUT_ACTION.getCode());
+	}
+
+	@Test
+	void sea016PerPaymentWithoutDate() {
+		Booking booking = reservedWith(cash(500, null), cash(100, PAST),
+				new Payment(Payment.newId(), PaymentStatus.CARD, 650, null));
+
+		assertEquals(List.of("Bei Prunksitzung, Tisch A3, Sitz 2 hat eine Zahlung (Bar 5,00 €) kein Datum.",
+				"Bei Prunksitzung, Tisch A3, Sitz 2 hat eine Zahlung (Karte 6,50 €) kein Datum."), messages(booking, "SEA-016"));
+	}
+
+	@Test
+	void sea018ForFuturePaymentDate() {
+		Booking booking = reservedWith(cash(500, TODAY), cash(750, TODAY.plusDays(1)));
+
+		ValidationIssue issue = only(BookingValidator.validate(booking, TODAY));
+
+		assertEquals("SEA-018", issue.code());
+		assertEquals(Severity.WARNING, issue.severity());
+		assertEquals("Das Datum der Zahlung Bar 7,50 € (21.10.2026) bei Prunksitzung, Tisch A3, Sitz 2 liegt in der Zukunft.",
+				issue.message());
+	}
+
+	@Test
+	void sea019UsesEarliestPayment() {
+		Booking early = reservedWith(cash(500, PAST.plusDays(1)), cash(750, PAST.minusDays(1)));
+		assertEquals(List.of("Bei Prunksitzung, Tisch A3, Sitz 2 liegt das Bezahldatum vor dem Reservierungsdatum."),
+				messages(early, "SEA-019"), "die früheste Zahlung liegt vor der Reservierung");
+
+		Booking collected = reservedWith(cash(500, PAST.plusDays(5)), cash(750, PAST.plusDays(3)));
+		collected.setCollected(true);
+		collected.setCollectionDate(PAST.plusDays(2));
+		assertEquals(List.of("Bei Prunksitzung, Tisch A3, Sitz 2 liegt das Abholdatum vor dem Bezahldatum."),
+				messages(collected, "SEA-019"), "abgeholt vor der frühesten Zahlung");
+	}
+
+	@Test
+	void lateTopUpAfterCollectionIsFine() {
+		Booking booking = reservedWith(cash(500, PAST), cash(750, PAST.plusDays(9)));
+		booking.setCollected(true);
+		booking.setCollectionDate(PAST.plusDays(1));
+
+		assertTrue(BookingValidator.validate(booking, TODAY).isEmpty());
+	}
+
+	@Test
+	void sea020WhenSumDiffers() {
+		assertEquals(List.of("Bei Prunksitzung, Tisch A3, Sitz 2 wurden 7,00 € bezahlt, der Preis beträgt aber 12,50 €."),
+				messages(reservedWith(cash(500, PAST), cash(200, PAST)), "SEA-020"), "zu wenig");
+		assertEquals(1, messages(reservedWith(cash(1250, PAST), cash(200, PAST)), "SEA-020").size(), "zu viel");
+		assertEquals(1, messages(reservedWith(cash(1250, PAST), cash(-1250, PAST)), "SEA-020").size(), "erstattet");
+		assertTrue(BookingValidator.validate(reservedWith(cash(500, PAST), cash(750, PAST)), TODAY).isEmpty(), "Summe passt");
+	}
+
+	/** Schon ein Cent zählt; eine Zahlung über 0 € zum Preis 0 € passt. */
+	@Test
+	void sea020StartsAtOneCent() {
+		assertEquals(1, messages(reservedWith(cash(1249, PAST)), "SEA-020").size(), "ein Cent zu wenig");
+		assertEquals(1, messages(reservedWith(cash(1000, PAST), cash(251, PAST)), "SEA-020").size(), "ein Cent zu viel");
+
+		Booking free = reservedWith(cash(0, PAST));
+		free.setPrice(0);
+		assertEquals(List.of(), messages(free, "SEA-020"));
+	}
+
+	/** Die Grenze gilt je Zahlung, nicht für ihre Summe. */
+	@Test
+	void sea021LooksAtEachPayment() {
+		Booking onlySum = reservedWith(cash(60_000, PAST), cash(60_000, PAST));
+		assertEquals(List.of(), messages(onlySum, "SEA-021"), "nur die Summe liegt darüber");
+		Booking onlyOne = reservedWith(cash(100_001, PAST), cash(-100_000, PAST));
+		assertEquals(1, messages(onlyOne, "SEA-021").size(), "nur eine liegt darüber");
+	}
+
+	@Test
+	void sea021Warns() {
+		for (int amount : new int[] { 100_001, -100_001 }) {
+			ValidationResult result = BookingValidator.validate(reservedWith(cash(amount, PAST)), TODAY);
+
+			ValidationIssue issue = result.getIssues().stream().filter(i -> i.code().equals("SEA-021")).findFirst().orElseThrow();
+			assertEquals(Severity.WARNING, issue.severity());
+			assertEquals("Bei Prunksitzung, Tisch A3, Sitz 2 hat eine Zahlung keinen gültigen Betrag ("
+					+ MoneyFormat.formatCents(amount) + ").", issue.message());
+			assertTrue(result.isValid(), "nur eine Warnung, sonst ließe sich ein alter Bestand nicht speichern");
+		}
+		for (Integer amount : new Integer[] { 100_000, -100_000, 0, null }) {
+			assertEquals(List.of(), messages(reservedWith(cash(amount, PAST)), "SEA-021"), "Betrag " + amount);
+		}
 	}
 
 	@Test
@@ -145,7 +292,7 @@ class BookingValidatorTest {
 	void paidWithOwnPriceIsFine() {
 		Booking booking = booking();
 		booking.setPrice(500);
-		booking.setPaymentStatus(PaymentStatus.CARD);
+		TestPayments.pay(booking, PaymentStatus.CARD);
 		booking.setLastName("Müller");
 		datedForActions(booking);
 
@@ -156,7 +303,7 @@ class BookingValidatorTest {
 	void collectedAndPaidIsFine() {
 		Booking booking = booking();
 		booking.setCollected(true);
-		booking.setPaymentStatus(PaymentStatus.CASH);
+		TestPayments.pay(booking, PaymentStatus.CASH);
 		booking.setLastName("Müller");
 		datedForActions(booking);
 
@@ -232,7 +379,7 @@ class BookingValidatorTest {
 	@Test
 	void paidWithZeroPriceIsNoWarning() {
 		Booking booking = booking();
-		booking.setPaymentStatus(PaymentStatus.CASH);
+		TestPayments.pay(booking, PaymentStatus.CASH);
 		booking.setLastName("Muster");
 		datedForActions(booking);
 		booking.setPrice(0);
@@ -243,21 +390,20 @@ class BookingValidatorTest {
 	@Test
 	void paidWithoutLastNameIsAWarningNamingThePlace() {
 		Booking booking = booking();
-		booking.setPaymentStatus(PaymentStatus.CARD);
+		TestPayments.pay(booking, PaymentStatus.CARD);
 		datedForActions(booking);
 
 		ValidationIssue issue = only(BookingValidator.validate(booking));
 
 		assertEquals("SEA-007", issue.code());
 		assertEquals(Severity.WARNING, issue.severity());
-		assertEquals("Prunksitzung, Tisch A3, Sitz 2 ist als bezahlt markiert, es ist aber kein Nachname eingetragen.",
-				issue.message());
+		assertEquals("Prunksitzung, Tisch A3, Sitz 2 hat Zahlungen, aber keinen Nachnamen.", issue.message());
 	}
 
 	@Test
 	void blankLastNameCountsAsMissing() {
 		Booking booking = booking();
-		booking.setPaymentStatus(PaymentStatus.TRANSFER);
+		TestPayments.pay(booking, PaymentStatus.TRANSFER);
 
 		for (String lastName : new String[] { null, "", "   " }) {
 			booking.setLastName(lastName);
@@ -270,7 +416,7 @@ class BookingValidatorTest {
 	void firstNameAloneDoesNotCount() {
 		// Der Nachname entscheidet auch bei Booking.isReserved(); nur ein Vorname ergibt keine Reservierung
 		Booking booking = booking();
-		booking.setPaymentStatus(PaymentStatus.CASH);
+		TestPayments.pay(booking, PaymentStatus.CASH);
 		booking.setFirstName("Anna");
 		datedForActions(booking);
 
@@ -287,19 +433,6 @@ class BookingValidatorTest {
 		assertEquals("SEA-012", issue.code());
 		assertEquals(Severity.WARNING, issue.severity());
 		assertEquals("Bei Prunksitzung, Tisch A3, Sitz 2 ist ein Reservierungsdatum eingetragen, die Buchung ist aber nicht reserviert.",
-				issue.message());
-	}
-
-	@Test
-	void paymentDateWithoutPaymentIsAWarning() {
-		Booking booking = booking();
-		booking.setPaymentDate(LocalDate.of(2026, 10, 1));
-
-		ValidationIssue issue = only(BookingValidator.validate(booking, TODAY));
-
-		assertEquals("SEA-013", issue.code());
-		assertEquals(Severity.WARNING, issue.severity());
-		assertEquals("Bei Prunksitzung, Tisch A3, Sitz 2 ist ein Bezahldatum eingetragen, die Buchung ist aber nicht bezahlt.",
 				issue.message());
 	}
 
@@ -331,7 +464,7 @@ class BookingValidatorTest {
 	@Test
 	void paidWithoutDateIsAWarning() {
 		Booking booking = soldBooking();
-		booking.setPaymentDate(null);
+		booking.setPayments(List.of(cash(1250, null)));
 		booking.setCollected(false);
 		booking.setCollectionDate(null);
 
@@ -339,7 +472,7 @@ class BookingValidatorTest {
 
 		assertEquals("SEA-016", issue.code());
 		assertEquals(Severity.WARNING, issue.severity());
-		assertEquals("Prunksitzung, Tisch A3, Sitz 2 ist als bezahlt markiert, es fehlt aber das Bezahldatum.", issue.message());
+		assertEquals("Bei Prunksitzung, Tisch A3, Sitz 2 hat eine Zahlung (Bar 12,50 €) kein Datum.", issue.message());
 	}
 
 	@Test
@@ -382,7 +515,7 @@ class BookingValidatorTest {
 	@Test
 	void paymentBeforeReservationBreaksTheOrder() {
 		Booking booking = soldBooking();
-		booking.setPaymentDate(LocalDate.of(2026, 9, 30));
+		booking.setPayments(List.of(cash(null, LocalDate.of(2026, 9, 30))));
 
 		ValidationIssue issue = only(BookingValidator.validate(booking, TODAY));
 
@@ -404,7 +537,7 @@ class BookingValidatorTest {
 	void collectionBeforePaymentAndReservationReportsBothPairs() {
 		Booking booking = soldBooking();
 		booking.setReservationDate(LocalDate.of(2026, 10, 10));
-		booking.setPaymentDate(LocalDate.of(2026, 10, 12));
+		booking.setPayments(List.of(cash(null, LocalDate.of(2026, 10, 12))));
 		booking.setCollectionDate(LocalDate.of(2026, 10, 5));
 
 		ValidationResult result = BookingValidator.validate(booking, TODAY);
@@ -427,13 +560,14 @@ class BookingValidatorTest {
 
 	@Test
 	void dateWithoutActionIsAlsoCheckedForTheFuture() {
+		// mit dem Abholdatum: Ein Bezahldatum ohne Zahlung gibt es nicht mehr (KARV-199)
 		Booking booking = booking();
-		booking.setPaymentDate(TODAY.plusDays(1));
+		booking.setCollectionDate(TODAY.plusDays(1));
 
 		ValidationResult result = BookingValidator.validate(booking, TODAY);
 
 		assertEquals(2, result.getIssues().size(), result.getIssues().toString());
-		assertEquals("SEA-013", result.getIssues().get(0).code());
+		assertEquals("SEA-014", result.getIssues().get(0).code());
 		assertEquals("SEA-018", result.getIssues().get(1).code());
 	}
 
@@ -445,9 +579,9 @@ class BookingValidatorTest {
 		if (booking.isReserved() && booking.getReservationDate() == null) {
 			booking.setReservationDate(PAST);
 		}
-		if (booking.isPaid() && booking.getPaymentDate() == null) {
-			booking.setPaymentDate(PAST);
-		}
+		booking.setPayments(booking.getPayments().stream()
+				.map(payment -> payment.getDate() == null ? payment.with(payment.getMethod(), payment.getAmount(), PAST) : payment)
+				.toList());
 		if (booking.isCollected() && booking.getCollectionDate() == null) {
 			booking.setCollectionDate(PAST);
 		}
@@ -457,10 +591,9 @@ class BookingValidatorTest {
 	private static Booking soldBooking() {
 		Booking booking = booking();
 		booking.setLastName("Müller");
-		booking.setPaymentStatus(PaymentStatus.CASH);
+		booking.setPayments(List.of(cash(null, LocalDate.of(2026, 10, 2))));
 		booking.setCollected(true);
 		booking.setReservationDate(LocalDate.of(2026, 10, 1));
-		booking.setPaymentDate(LocalDate.of(2026, 10, 2));
 		booking.setCollectionDate(LocalDate.of(2026, 10, 3));
 		return booking;
 	}

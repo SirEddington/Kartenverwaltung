@@ -1,6 +1,7 @@
 package de.eltviller_carneval_verein.karten.ui.input;
 
 import java.util.Optional;
+import java.util.function.Function;
 import java.util.function.Supplier;
 
 import javafx.util.StringConverter;
@@ -16,13 +17,14 @@ import javafx.util.StringConverter;
  */
 public final class ParsingConverter<T> extends StringConverter<T> {
 
-	/** Ein nicht lesbarer Text und die Fehlerart, die dazu gehört. */
+	/** Ein nicht lesbarer oder nicht erlaubter Text und die Fehlerart, die dazu gehört. */
 	public record Failure(InputIssue issue, String text) {
 	}
 
 	private final StringConverter<T> delegate;
 	private final InputIssue issueOnFailure;
 	private final Supplier<T> fallback;
+	private final Function<T, InputIssue> rejection;
 	private Failure failure;
 
 	/**
@@ -31,9 +33,19 @@ public final class ParsingConverter<T> extends StringConverter<T> {
 	 * @param fallback       liefert den Wert, der bei einem Fehler zurückgegeben wird
 	 */
 	public ParsingConverter(StringConverter<T> delegate, InputIssue issueOnFailure, Supplier<T> fallback) {
+		this(delegate, issueOnFailure, fallback, null);
+	}
+
+	/**
+	 * @param rejection die Fehlerart eines lesbaren, aber hier nicht erlaubten Werts (etwa ein Betrag 0), sonst
+	 *                  {@code null}; er wird behandelt wie ein unlesbarer Text. Der bisherige Wert ({@code fallback}) wird nie
+	 *                  abgelehnt: Ihn unverändert zu bestätigen, ist keine Eingabe. {@code null}: jeder lesbare Wert gilt
+	 */
+	public ParsingConverter(StringConverter<T> delegate, InputIssue issueOnFailure, Supplier<T> fallback, Function<T, InputIssue> rejection) {
 		this.delegate = delegate;
 		this.issueOnFailure = issueOnFailure;
 		this.fallback = fallback;
+		this.rejection = rejection;
 	}
 
 	@Override
@@ -43,14 +55,23 @@ public final class ParsingConverter<T> extends StringConverter<T> {
 
 	@Override
 	public T fromString(String text) {
+		T value;
 		try {
-			T value = delegate.fromString(text);
-			failure = null;
-			return value;
+			value = delegate.fromString(text);
 		} catch (RuntimeException e) {
-			failure = new Failure(issueOnFailure, text == null ? "" : text);
-			return fallback.get();
+			return failed(issueOnFailure, text);
 		}
+		InputIssue rejected = rejection == null || CellValues.isUnchanged(fallback.get(), value) ? null : rejection.apply(value);
+		if (rejected != null) {
+			return failed(rejected, text);
+		}
+		failure = null;
+		return value;
+	}
+
+	private T failed(InputIssue issue, String text) {
+		failure = new Failure(issue, text == null ? "" : text);
+		return fallback.get();
 	}
 
 	/** Der Fehler des letzten {@link #fromString}-Aufrufs, falls es einen gab; ein zweiter Aufruf liefert nichts. */

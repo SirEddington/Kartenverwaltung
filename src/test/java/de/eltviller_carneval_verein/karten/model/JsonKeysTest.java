@@ -6,7 +6,9 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.time.LocalDate;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeSet;
@@ -31,22 +33,25 @@ import de.eltviller_carneval_verein.karten.repository.JsonMapperFactory;
 class JsonKeysTest {
 
 	/** Je gespeicherter Klasse die Schlüssel eines frisch gebauten Objekts. */
-	private static final Map<Class<?>, Set<String>> KEYS = Map.of(
-			Hall.class, Set.of("id", "name", "description", "hallWidth", "hallHeight", "hallObjects", "seatingPlans"),
-			HallObject.class, Set.of("id", "name", "desc", "posX", "posY", "width", "height", "color", "shape", "textAuto", "textSize",
-					"textAlignH", "textAlignV", "textRotation"),
-			SeatingPlan.class, Set.of("id", "name", "description", "defaultTableWidth", "defaultTableHeight", "defaultSeatWidth", "rows", "tables"),
-			TableRow.class, Set.of("id", "label", "posX", "posY", "angle", "tableRotation", "tableGap", "aisleWidth", "aisleAfter"),
-			Table.class, Set.of("id", "rowId", "tableNumber", "desc", "category", "manualPos", "posX", "posY", "width", "height", "rotation",
-					"textAuto", "textSize", "textAlignH", "textAlignV", "textRotation", "seats"),
-			Seat.class, Set.of("id", "seatNumber", "wheelchairAccessible", "manualPos", "posX", "posY", "width"),
-			Event.class, Set.of("id", "name", "description", "archived", "presentations", "cashRegisters"),
-			CashRegister.class, Set.of("id", "name", "allPresentations", "presentationIds", "actualCashAmount", "cashDifferenceComment"),
-			Presentation.class, Set.of("id", "name", "date", "time", "description", "hallId", "seatingPlanId", "price", "actualCashAmount",
-					"cashDifferenceComment", "bookings"),
-			Booking.class, Set.of("id", "seatId", "rowLabel", "tableNumber", "seatNumber", "category", "wheelchairAccessible", "price",
-					"paymentStatus", "paidAmount", "collected", "reservationDate", "paymentDate", "collectionDate", "lastName", "firstName", "email",
-					"comment", "unassigned"));
+	private static final Map<Class<?>, Set<String>> KEYS = Map.ofEntries(
+			Map.entry(Hall.class, Set.of("id", "name", "description", "hallWidth", "hallHeight", "hallObjects", "seatingPlans")),
+			Map.entry(HallObject.class, Set.of("id", "name", "desc", "posX", "posY", "width", "height", "color", "shape", "textAuto",
+					"textSize", "textAlignH", "textAlignV", "textRotation")),
+			Map.entry(SeatingPlan.class, Set.of("id", "name", "description", "defaultTableWidth", "defaultTableHeight", "defaultSeatWidth",
+					"rows", "tables")),
+			Map.entry(TableRow.class, Set.of("id", "label", "posX", "posY", "angle", "tableRotation", "tableGap", "aisleWidth", "aisleAfter")),
+			Map.entry(Table.class, Set.of("id", "rowId", "tableNumber", "desc", "category", "manualPos", "posX", "posY", "width", "height",
+					"rotation", "textAuto", "textSize", "textAlignH", "textAlignV", "textRotation", "seats")),
+			Map.entry(Seat.class, Set.of("id", "seatNumber", "wheelchairAccessible", "manualPos", "posX", "posY", "width")),
+			Map.entry(Event.class, Set.of("id", "name", "description", "archived", "presentations", "cashRegisters")),
+			Map.entry(CashRegister.class, Set.of("id", "name", "allPresentations", "presentationIds", "actualCashAmount",
+					"cashDifferenceComment")),
+			Map.entry(Presentation.class, Set.of("id", "name", "date", "time", "description", "hallId", "seatingPlanId", "price",
+					"actualCashAmount", "cashDifferenceComment", "bookings")),
+			// payments nur bei nicht leerer Liste (booking_writesPaymentsOnlyWhenNotEmpty)
+			Map.entry(Booking.class, Set.of("id", "seatId", "rowLabel", "tableNumber", "seatNumber", "category", "wheelchairAccessible",
+					"price", "collected", "reservationDate", "collectionDate", "lastName", "firstName", "email", "comment", "unassigned")),
+			Map.entry(Payment.class, Set.of("id", "amount", "method", "date")));
 
 	/**
 	 * Verbrannte Namen je Klasse (wie in {@code @JsonIgnoreProperties} der Klassen): Sie werden beim Lesen verworfen und
@@ -55,6 +60,7 @@ class JsonKeysTest {
 	private static final Map<Class<?>, Set<String>> BURNED = Map.of(
 			Seat.class, Set.of("height", "price", "paymentStatus", "collected", "lastName", "firstName", "email", "comment"),
 			SeatingPlan.class, Set.of("defaultSeatHeight"),
+			Booking.class, Set.of("paymentStatus", "paidAmount", "paymentDate"),
 			Presentation.class, Set.of("tables", "defaultTableWidth", "defaultTableHeight", "defaultSeatWidth", "defaultSeatHeight", "hallWidth",
 					"hallHeight", "tableRows", "hallObjects"));
 
@@ -67,8 +73,21 @@ class JsonKeysTest {
 		return keys;
 	}
 
-	private static Object fresh(Class<?> type) throws Exception {
+	/** Ein frisch gebautes Objekt; eine {@link Payment} hat keinen leeren Konstruktor und kommt mit allen Feldern. */
+	static Object fresh(Class<?> type) throws Exception {
+		if (type == Payment.class) {
+			return new Payment(Payment.newId(), PaymentStatus.CASH, 1500, LocalDate.of(2026, 12, 14));
+		}
 		return type.getDeclaredConstructor().newInstance();
+	}
+
+	@Test
+	void booking_writesPaymentsOnlyWhenNotEmpty() throws Exception {
+		Booking booking = new Booking();
+		assertFalse(keys(booking).contains("payments"), RULES);
+
+		booking.setPayments(List.of((Payment) fresh(Payment.class)));
+		assertTrue(keys(booking).contains("payments"), RULES);
 	}
 
 	@Test

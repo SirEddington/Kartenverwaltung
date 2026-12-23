@@ -23,6 +23,7 @@ import de.eltviller_carneval_verein.karten.model.CashRegisters.CashState;
 import de.eltviller_carneval_verein.karten.model.CashRegisters.VisibleCashRegister;
 import de.eltviller_carneval_verein.karten.model.Event;
 import de.eltviller_carneval_verein.karten.model.Presentation;
+import de.eltviller_carneval_verein.karten.model.Requires;
 import de.eltviller_carneval_verein.karten.store.Change;
 import de.eltviller_carneval_verein.karten.store.ForeignVersions;
 import de.eltviller_carneval_verein.karten.store.NioFileLayer;
@@ -144,7 +145,8 @@ class StoreEventRepositoryRestoreCashTest {
 		assertEquals("alt", restored.getDescription());
 		assertEquals(new CashState(12_345, null), CashRegisters.effective(restored, presentation(restored, "Freitag")));
 		assertEquals(500, restored.findCashRegister(free.getId()).getActualCashAmount());
-		assertTrue(HeadRequires.carries(sync.unitState(UnitKey.event(event.getId())).current().payload()));
+		assertTrue(HeadRequires.carries(sync.unitState(UnitKey.event(event.getId())).current().payload(),
+				Requires.CASH_REGISTERS));
 	}
 
 	@Test
@@ -190,7 +192,7 @@ class StoreEventRepositoryRestoreCashTest {
 		Version head = sync.unitState(UnitKey.event(event.getId())).current();
 		assertEquals(5_000, register.payload().get("actualCashAmount").asInt());
 		assertTrue(deletion.deleted());
-		assertTrue(HeadRequires.carries(head.payload()));
+		assertTrue(HeadRequires.carries(head.payload(), Requires.CASH_REGISTERS));
 		assertWrittenInOrder(register, deletion, head);
 	}
 

@@ -36,6 +36,7 @@ import de.eltviller_carneval_verein.karten.model.Booking;
 import de.eltviller_carneval_verein.karten.model.Event;
 import de.eltviller_carneval_verein.karten.model.Hall;
 import de.eltviller_carneval_verein.karten.model.HallObject;
+import de.eltviller_carneval_verein.karten.model.Payment;
 import de.eltviller_carneval_verein.karten.model.PaymentStatus;
 import de.eltviller_carneval_verein.karten.model.Presentation;
 import de.eltviller_carneval_verein.karten.model.SeatingPlan;
@@ -212,7 +213,9 @@ class FormatSamplesTest {
 		assertEquals("Freitag", friday.getName(), sample);
 		assertEquals(plan.getId(), friday.getSeatingPlanId(), sample);
 		Map<String, PaymentStatus> statuses = friday.getBookings().stream().filter(Booking::hasData)
-				.collect(Collectors.toMap(Booking::getLastName, Booking::getPaymentStatus));
+				// die Art der ersten Zahlung: gilt für alte Beispiele und die geteilten Zahlungen ab 1.2
+				.collect(Collectors.toMap(Booking::getLastName,
+						b -> b.getPayments().isEmpty() ? PaymentStatus.NONE : b.getPayments().get(0).getMethod()));
 		assertEquals(Map.of("Müller", PaymentStatus.NONE, "Meier", PaymentStatus.CASH, "Schmitz", PaymentStatus.CARD,
 				"Becker", PaymentStatus.TRANSFER, "Schulz", PaymentStatus.CASH), statuses, sample);
 		assertEquals(7, friday.getBookings().size(), sample + ": sechs Sitze und eine Buchung ohne Platz");
@@ -282,6 +285,32 @@ class FormatSamplesTest {
 			assertEquals(List.of(), warningsLogged(), name);
 			sync.closeIndex();
 		}
+	}
+
+	/**
+	 * Was {@link FormatSampleGenerator} schreibt, wird erst beim Release zum Beispiel: Es enthält eine geteilte Zahlung,
+	 * eine Erstattung und in den Buchungen mit Zahlung {@code requires}, und es besteht die Prüfung der Beispiele.
+	 */
+	@Test
+	void generatorWritesSplitPaymentRefundAndRequires() throws Exception {
+		Path appData = dir.resolve("generator");
+		FormatSampleGenerator.generate(appData);
+		Recorder recorder = new Recorder();
+		SyncService sync = TestSyncServices.singleMode(appData);
+		sync.setListener(recorder);
+		sync.startup(null);
+
+		Loaded loaded = load(sync, recorder);
+
+		assertSampleContent("Generator", loaded);
+		assertEquals(List.of(1500, 1000), loaded.booking("Meier").getPayments().stream().map(Payment::getAmount).toList());
+		assertEquals(List.of(3000, -500), loaded.booking("Becker").getPayments().stream().map(Payment::getAmount).toList());
+		for (String lastName : List.of("Meier", "Schmitz", "Becker", "Schulz")) {
+			assertEquals("[\"payments\"]", headPayload(sync, bookingUnit(sync, lastName)).path("requires").toString(),
+					lastName);
+		}
+		assertEquals(Set.of(), loaded.events().locallyChangedUnits());
+		sync.closeIndex();
 	}
 
 	/**
@@ -381,7 +410,7 @@ class FormatSamplesTest {
 		HallObject shownStage = loaded.hall().getHallObjects().get(0);
 		assertEquals(Shape.RECTANGLE, shownStage.getShape(), "Rückfall für x-test-ellipse");
 		assertEquals(TextAlignH.CENTER, loaded.hall().getHallObjects().get(1).getTextAlignH(), "Rückfall");
-		assertEquals(PaymentStatus.CASH, loaded.booking("Meier").getPaymentStatus());
+		assertEquals(List.of(PaymentStatus.CASH, PaymentStatus.CARD), loaded.booking("Meier").getPaymentMethods());
 		assertFalse(loaded.hasBooking("Becker"), "gesperrt");
 		assertFalse(loaded.hasBooking("Schmitz"), "gesperrt");
 		assertTrue(loaded.booking("Schulz").isUnassigned());

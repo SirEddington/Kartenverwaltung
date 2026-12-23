@@ -37,7 +37,7 @@ release workflow runs the tests again before building the JARs.
 
 ## What is covered
 
-About 4,100 test methods (`@Test`, plus 41 parameterized tests) in 269 test classes, organized in the same packages as
+About 4,360 test methods (`@Test`, plus 48 parameterized tests) in 280 test classes, organized in the same packages as
 the production code.
 
 | Area | Examples | Kind |
@@ -49,6 +49,7 @@ the production code.
 | `store` scenarios | `CloudScenarioTest` (several services behind a simulated Nextcloud), `ConnectFlowStoreTest` | Integration |
 | `repository` | `StoreEventRepositoryTest`, `StoreHallRepository*Test`, `UnitMapperTest`, `EventMergeTest`, `FieldMergeTest`, `BookingPolicyTest`, `BookingTrailTest`, `RestorePlannerTest` | Unit / integration |
 | cash registers (KARV-144) | `CashRegisterTest`, `CashRegistersTest`, `EventCashRegistersTest` (model rules), `CashRegisterPolicyTest` (conflicts), `HeadRequiresTest` (lock for 1.1 and order of a save), `CashRegisterStateTest`, `StoreEventRepositoryCashTest` and `StoreEventRepositoryForeignCashTest` (save, load, foreign states, locked and not yet reconciled registers), `StoreEventRepositoryRestoreCashTest` (restore keeps registers), `CashRegisterValidatorTest` (`KAS-001` … `KAS-005`), `CashRegisterSectionTest` (rows and rules of the section "Kassen"), `CashFiguresTest` (cash reconciliation) | Unit / integration |
+| payments (KARV-199) | `PaymentTest`, `PaymentsTest` (paying, distribution over several bookings), `BookingPaymentsTest` (data from 1.1), `RequiresTest`, `StoreEventRepositoryPaymentsLockTest` (lock for 1.1, nothing written without a change), `ContentRulesTest` (malformed payments), `PaymentStateTest`, `PaymentTextsTest`, `PaymentEditTest` and `SeatDetailPopupTest` (seat dialog), `PaymentCellTest` and `PaymentMethodCellTest` (table cells), `ConflictActionsTest` (taking one's own value per payment); merging per payment in `FieldMergeTest` and `BookingPolicyTest` | Unit / integration |
 | `repository` scenarios | `ConflictScenarioTest` (conflicts end to end across two or three machines; also a simulated newer-version machine) | Integration |
 | data format guards | `FormatGuardTest`, `JsonKeysTest`, `ArchitectureGuardTest`, `FormatSamplesTest`, `StoreCodecTest` | Unit / integration |
 | `tracking` | `ChangeTrackerTest`, `StateRestorerTest` | Unit |
@@ -90,12 +91,13 @@ controls such as table cells, column widths and paints; this is why CI needs `xv
   - `StoreCodecTest.envelopeKeysAreUnchanged` pins the keys of a version file's envelope (`StoreCodec.FORMAT` stays 1).
   - `FormatSamplesTest` loads every sample under `src/test/resources/format-samples/<version>/data.zip` (one per
     release, created with `FormatSampleGenerator`, see [installation.md](installation.md#releasing)): nothing counts as
-    changed, and saving without a change writes nothing. `FormatSampleGenerator` also writes the cash registers of 1.2
-    (one of each kind, a presentation with its counted amount only in the old fields, the head with `requires`); the
+    changed, and saving without a change writes nothing. `FormatSampleGenerator` also writes what 1.2 adds: cash
+    registers (one of each kind, a presentation with its counted amount only in the old fields), a split payment, a
+    refund, and `requires` on the head and the bookings (checked by `generatorWritesSplitPaymentRefundAndRequires`); the
     sample for 1.2 is created at release time. It also builds the folder of a "1.2 machine" with
     `FutureWriter` and checks that extra fields survive and exactly the unsafe content is locked.
   - `ConflictScenarioTest` runs the same newer-version machine (`FutureWriter`, its own service with a permissive
-    gate) against a 1.1 machine over the shared folder: extra fields survive edits, an unknown payment status locks the
+    gate) against a 1.1 machine over the shared folder: extra fields survive edits, an unknown payment method locks the
     seat until a known value arrives, and `requires` on a presentation locks it.
 - **Patch notes guard.** `PatchNotesBundledTest` reads the bundled `patchnotes.md` (the parser `PatchNotes` rejects
   placeholders, mentions, issue references and emoji shortcodes) and, through `PatchNotesGuard`, requires that its top
@@ -103,7 +105,8 @@ controls such as table cells, column widths and paints; this is why CI needs `xv
   release can be built without matching patch notes.
 - **Test doubles in the test tree:** `FakeConnection` (connection control for UI flows), `TestRepositories`,
   `TrailFixture`, `VersionStoreFixtures`, `ForeignVersions`, `FutureWriter` (raw writes of a newer program version),
-  `TestBookings`, `LogCapture` (assert log output), `SteppedClock`, `ForceProbe`, `FakeSharedFolder`.
+  `TestBookings`, `TestPayments` (pays a booking; without an amount like data from 1.1, with id `v1`), `LogCapture`
+  (assert log output), `SteppedClock`, `ForceProbe`, `FakeSharedFolder`.
 
 ## Conventions
 

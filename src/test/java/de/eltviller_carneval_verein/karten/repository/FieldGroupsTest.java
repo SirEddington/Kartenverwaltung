@@ -10,6 +10,7 @@ import java.util.Collection;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 
 import org.junit.jupiter.api.Test;
@@ -19,8 +20,10 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import de.eltviller_carneval_verein.karten.model.Booking;
 import de.eltviller_carneval_verein.karten.model.CashRegister;
 import de.eltviller_carneval_verein.karten.model.Event;
+import de.eltviller_carneval_verein.karten.model.Payment;
 import de.eltviller_carneval_verein.karten.model.PaymentStatus;
 import de.eltviller_carneval_verein.karten.model.Presentation;
+import de.eltviller_carneval_verein.karten.model.TestPayments;
 
 /** Die Feldgruppen müssen genau die Felder abdecken, die {@link UnitMapper} speichert. */
 class FieldGroupsTest {
@@ -46,11 +49,9 @@ class FieldGroupsTest {
 		booking.setCategory("Parkett");
 		booking.setWheelchairAccessible(true);
 		booking.setPrice(1500);
-		booking.setPaymentStatus(PaymentStatus.CASH);
-		booking.setPaidAmount(1500);
+		TestPayments.add(booking, Payment.V1_ID, PaymentStatus.CASH, 1500, LocalDate.of(2026, 10, 2));
 		booking.setCollected(true);
 		booking.setReservationDate(LocalDate.of(2026, 10, 1));
-		booking.setPaymentDate(LocalDate.of(2026, 10, 2));
 		booking.setCollectionDate(LocalDate.of(2026, 10, 3));
 		booking.setLastName("Müller");
 		booking.setFirstName("Anna");
@@ -165,6 +166,29 @@ class FieldGroupsTest {
 			Collection<List<String>> lists = groups.values();
 			int total = lists.stream().mapToInt(List::size).sum();
 			assertEquals(total, grouped(groups).size(), "Ein Feld steht in zwei Gruppen: " + groups);
+		}
+	}
+
+	@Test
+	void onlyPaymentsAreAKeyedList() {
+		assertEquals(Optional.of("id"), FieldGroups.listKey("payments"));
+		for (Map<String, List<String>> groups : List.of(FieldGroups.booking(), FieldGroups.presentation(),
+				FieldGroups.eventHead(), FieldGroups.cashRegister())) {
+			for (String field : grouped(groups)) {
+				assertEquals(field.equals("payments"), FieldGroups.listKey(field).isPresent(), field);
+			}
+		}
+	}
+
+	@Test
+	void entryGroupNamesOnePayment() {
+		assertEquals("payment:v1", FieldGroups.entryGroup("payment", "v1"));
+		assertEquals(Optional.of("v1"), FieldGroups.paymentIdOf("payment:v1"));
+		// die Kennung reicht bis zum Ende, auch mit Doppelpunkt
+		assertEquals(Optional.of("a:b"), FieldGroups.paymentIdOf("payment:a:b"));
+		// keine Zahlung: die ganze Gruppe, eine Gruppe ohne Liste, ein unbekanntes Feld, keine Kennung
+		for (String group : List.of("payment", "customer:v1", "price:v1", "x-neu:v1", "payment:", ":v1", "")) {
+			assertTrue(FieldGroups.paymentIdOf(group).isEmpty(), group);
 		}
 	}
 }

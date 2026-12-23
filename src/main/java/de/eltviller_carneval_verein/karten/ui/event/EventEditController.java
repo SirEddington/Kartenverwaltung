@@ -16,7 +16,6 @@ import de.eltviller_carneval_verein.karten.model.Booking;
 import de.eltviller_carneval_verein.karten.model.BookingSync;
 import de.eltviller_carneval_verein.karten.model.Event;
 import de.eltviller_carneval_verein.karten.model.Hall;
-import de.eltviller_carneval_verein.karten.model.PaymentStatus;
 import de.eltviller_carneval_verein.karten.model.Presentation;
 import de.eltviller_carneval_verein.karten.model.SaleDates;
 import de.eltviller_carneval_verein.karten.model.SeatingPlan;
@@ -39,13 +38,15 @@ import de.eltviller_carneval_verein.karten.ui.LiveViews;
 import de.eltviller_carneval_verein.karten.ui.LiveViews.Registration;
 import de.eltviller_carneval_verein.karten.ui.SaveShortcut;
 import de.eltviller_carneval_verein.karten.ui.StatusMessage;
+import de.eltviller_carneval_verein.karten.ui.event.PresentationTables.Item;
 import de.eltviller_carneval_verein.karten.ui.input.InputConverters;
 import de.eltviller_carneval_verein.karten.ui.input.InputIssue;
 import de.eltviller_carneval_verein.karten.ui.input.ParsingTextFieldTableCell;
 import de.eltviller_carneval_verein.karten.ui.input.SpinnerInput;
-import de.eltviller_carneval_verein.karten.ui.event.PresentationTables.Item;
 import de.eltviller_carneval_verein.karten.ui.input.TableInput;
+import de.eltviller_carneval_verein.karten.ui.sales.PaymentCell;
 import de.eltviller_carneval_verein.karten.util.MoneyFormat;
+import de.eltviller_carneval_verein.karten.util.PaymentState;
 import de.eltviller_carneval_verein.karten.validation.EntityLabels;
 import de.eltviller_carneval_verein.karten.validation.Severity;
 import javafx.application.Platform;
@@ -72,7 +73,6 @@ import javafx.scene.control.TableColumn;
 import javafx.scene.control.TableRow;
 import javafx.scene.control.TableView;
 import javafx.scene.control.cell.CheckBoxTableCell;
-import javafx.scene.control.cell.ComboBoxTableCell;
 import javafx.scene.layout.GridPane;
 import javafx.scene.layout.HBox;
 import javafx.util.StringConverter;
@@ -161,7 +161,7 @@ public class EventEditController {
 	@FXML
 	private TableColumn<Booking, Double> colSeatPaidAmount;
 	@FXML
-	private TableColumn<Booking, PaymentStatus> colSeatPayment;
+	private TableColumn<Booking, String> colSeatPayment;
 	@FXML
 	private TableColumn<Booking, LocalDate> colSeatPaidOn;
 	@FXML
@@ -545,7 +545,7 @@ public class EventEditController {
 
 		colSeatLastName.setCellValueFactory(cell -> new SimpleStringProperty(cell.getValue().getLastName()));
 		colSeatLastName.setCellFactory(ParsingTextFieldTableCell.forTextColumn());
-		// Name, Zahlung und "Abgeholt" über SaleDates: Wird eine Aktion neu gesetzt, trägt es das Datum ein
+		// Name und "Abgeholt" über SaleDates: Wird eine Aktion neu gesetzt, trägt es das Datum ein
 		colSeatLastName.setOnEditCommit(e -> {
 			SaleDates.change(e.getRowValue(), booking -> booking.setLastName(e.getNewValue()));
 			bookingChanged();
@@ -567,31 +567,19 @@ public class EventEditController {
 			bookingChanged();
 		});
 
-		// Gezahlter Betrag: nur bei bezahlten Buchungen, sonst leer und nicht bearbeitbar
-		colSeatPaidAmount.setCellValueFactory(cell -> new SimpleObjectProperty<>(MoneyFormat.toEuros(cell.getValue().getPaidCents())));
+		// Gezahlter Betrag: leer ohne Zahlung, bearbeitbar nur bei genau einer; 0 und leer lehnt schon die Zelle ab (INP-005)
+		colSeatPaidAmount.setCellValueFactory(cell -> new SimpleObjectProperty<>(PaymentCell.paidEuros(cell.getValue())));
 		colSeatPaidAmount.setCellFactory(ParsingTextFieldTableCell.forTableColumn(new GermanDecimalStringConverter(), InputIssue.NOT_A_NUMBER, "Bezahlt",
-				EntityLabels::booking, Booking::isPaid));
+				EntityLabels::booking, PaymentCell::hasOnePayment, PaymentCell::amountIssue));
 		colSeatPaidAmount.setOnEditCommit(e -> {
-			e.getRowValue().setPaidAmount(MoneyFormat.toCentsOrZero(e.getNewValue()));
+			PaymentCell.changeAmount(e.getRowValue(), e.getNewValue());
 			bookingChanged();
 		});
 
-		colSeatPayment.setCellValueFactory(cell -> cell.getValue().getPaymentStatusProperty());
-		colSeatPayment.setCellFactory(ComboBoxTableCell.forTableColumn(new StringConverter<PaymentStatus>() {
-			@Override
-			public String toString(PaymentStatus status) {
-				return status == null ? "" : status.getDisplayName();
-			}
-
-			@Override
-			public PaymentStatus fromString(String string) {
-				return null; // Bei fixer ComboBox-Auswahl nicht erforderlich
-			}
-		}, PaymentStatus.values()));
-		colSeatPayment.setOnEditCommit(e -> {
-			SaleDates.change(e.getRowValue(), booking -> booking.setPaymentStatus(e.getNewValue()));
-			bookingChanged();
-		});
+		// Zahlungsart als Text: So folgen Anzeige, Sortierung und Spaltenfilter auch mehreren Arten ("Bar + Karte")
+		colSeatPayment.setCellValueFactory(cell -> new SimpleStringProperty(PaymentState.methodsText(cell.getValue())));
+		colSeatPayment.setCellFactory(column -> new PaymentMethodCell());
+		colSeatPayment.setOnEditCommit(e -> applyPaymentMethod(e.getRowValue(), e.getNewValue()));
 
 		colSeatCollected.setCellValueFactory(cell -> new SimpleBooleanProperty(cell.getValue().isCollected()));
 		colSeatCollected.setCellFactory(CheckBoxTableCell.forTableColumn(index -> {
@@ -612,9 +600,9 @@ public class EventEditController {
 		colSeatReservedOn.setCellValueFactory(cell -> new SimpleObjectProperty<>(cell.getValue().getReservationDate()));
 		colSeatReservedOn.setCellFactory(ParsingTextFieldTableCell.forDateColumn("Reservierungsdatum", EntityLabels::booking, LocalDate::now));
 		colSeatReservedOn.setOnEditCommit(e -> e.getRowValue().setReservationDate(e.getNewValue()));
-		colSeatPaidOn.setCellValueFactory(cell -> new SimpleObjectProperty<>(cell.getValue().getPaymentDate()));
-		colSeatPaidOn.setCellFactory(ParsingTextFieldTableCell.forDateColumn("Bezahldatum", EntityLabels::booking, LocalDate::now));
-		colSeatPaidOn.setOnEditCommit(e -> e.getRowValue().setPaymentDate(e.getNewValue()));
+		colSeatPaidOn.setCellValueFactory(cell -> new SimpleObjectProperty<>(cell.getValue().getLastPaymentDate()));
+		colSeatPaidOn.setCellFactory(ParsingTextFieldTableCell.forDateColumn("Bezahldatum", EntityLabels::booking, LocalDate::now, PaymentCell::hasOnePayment));
+		colSeatPaidOn.setOnEditCommit(e -> PaymentCell.changeDate(e.getRowValue(), e.getNewValue()));
 		colSeatCollectedOn.setCellValueFactory(cell -> new SimpleObjectProperty<>(cell.getValue().getCollectionDate()));
 		colSeatCollectedOn.setCellFactory(ParsingTextFieldTableCell.forDateColumn("Abholdatum", EntityLabels::booking, LocalDate::now));
 		colSeatCollectedOn.setOnEditCommit(e -> e.getRowValue().setCollectionDate(e.getNewValue()));
@@ -647,6 +635,43 @@ public class EventEditController {
 	private void bookingChanged() {
 		tableTable.refresh();
 		Platform.runLater(seatTable::refresh);
+	}
+
+	/** Übernimmt die gewählte Zahlungsart ({@link PaymentCell#apply}); mehrere Zahlungen entfernt erst eine Rückfrage. */
+	private void applyPaymentMethod(Booking booking, String chosen) {
+		PaymentCell.Outcome outcome = PaymentCell.apply(booking, chosen, LocalDate.now());
+		// auch ohne Änderung: Die Zelle zeigt nach dem Commit die gewählte Art, nicht den Stand des Modells
+		bookingChanged();
+		if (outcome == PaymentCell.Outcome.NOTHING_TO_PAY) {
+			StatusMessage.getInstance().show(Severity.INFO, PaymentCell.NOTHING_TO_PAY);
+		} else if (outcome == PaymentCell.Outcome.CONFIRM_REMOVAL) {
+			PaymentCell.Removal removal = PaymentCell.Removal.of(booking);
+			// erst nach dem Commit: Ein modaler Dialog mittendrin ließe die Zelle im Bearbeiten hängen
+			Platform.runLater(() -> applyPaymentRemoval(removal));
+		}
+	}
+
+	/** Fragt, ob alle Zahlungen der Buchung weg sollen, und entfernt sie nur, wenn sie danach noch dieselben sind. */
+	private void applyPaymentRemoval(PaymentCell.Removal removal) {
+		PaymentCell.Removal.Result result = removal.run(this::isInModel, question -> confirmEditing(removal.booking(),
+				() -> ConfirmDialog.confirm("Zahlungen entfernen", question, "Entfernen", "button-danger", seatTable.getScene().getWindow())));
+		if (result == PaymentCell.Removal.Result.STALE) {
+			StatusMessage.getInstance().show(Severity.ERROR, PaymentCell.REMOVAL_STALE);
+		}
+		bookingChanged();
+	}
+
+	/**
+	 * Ob das Buchungsobjekt noch das des Modells ist. Während einer Rückfrage führt sich die Ansicht nicht nach
+	 * ({@link #confirmEditing}); hat ein anderer Rechner das Event inzwischen ersetzt oder gelöscht, zeigt sie noch das alte.
+	 */
+	private boolean isInModel(Booking booking) {
+		Event shown = booking.getParent() == null ? null : booking.getParent().getParent();
+		if (shown == null) {
+			return false;
+		}
+		Event current = ChangeTracker.events().isNew(shown) ? shown : repository.findEvent(shown.getId());
+		return current != null && current.getPresentations() != null && PaymentCell.Removal.contains(current.getPresentations(), booking);
 	}
 
 	/**

@@ -27,6 +27,7 @@ import de.eltviller_carneval_verein.karten.model.CashRegisters;
 import de.eltviller_carneval_verein.karten.model.CashRegisters.CashState;
 import de.eltviller_carneval_verein.karten.model.Event;
 import de.eltviller_carneval_verein.karten.model.Presentation;
+import de.eltviller_carneval_verein.karten.model.Requires;
 import de.eltviller_carneval_verein.karten.store.Change;
 import de.eltviller_carneval_verein.karten.store.FaultyFileLayer;
 import de.eltviller_carneval_verein.karten.store.ForeignVersions;
@@ -86,7 +87,7 @@ class StoreEventRepositoryCashTest {
 	}
 
 	private static boolean headCarries(SyncService sync, Event event) throws IOException {
-		return HeadRequires.carries(current(sync, head(event)).payload());
+		return HeadRequires.carries(current(sync, head(event)).payload(), Requires.CASH_REGISTERS);
 	}
 
 	private static long filesIn(Path appData) throws IOException {
@@ -125,7 +126,7 @@ class StoreEventRepositoryCashTest {
 		Presentation friday = event.addPresentation("Freitag");
 		repository.saveEvent(event);
 		Version before = current(sync, head(event));
-		assertFalse(HeadRequires.carries(before.payload()));
+		assertFalse(HeadRequires.carries(before.payload(), Requires.CASH_REGISTERS));
 
 		CashRegisters.setActualCash(event, friday, 12_345);
 		repository.saveEvent(event);
@@ -134,7 +135,7 @@ class StoreEventRepositoryCashTest {
 		Version register = current(sync, cash(event, friday.getId()));
 		assertNotEquals(before.id(), headNow.id(), "der Kopf wird mitgeschrieben");
 		assertEquals(List.of(before.id()), headNow.parents());
-		assertEquals("[\"cashRegisters\"]", headNow.payload().get("requires").toString());
+		assertEquals("[\"cashRegisters\",\"payments\"]", headNow.payload().get("requires").toString());
 		assertWrittenInOrder(headNow, register);
 		assertEquals(Set.of(), repository.locallyChangedUnits());
 
@@ -166,7 +167,7 @@ class StoreEventRepositoryCashTest {
 		Version register = current(sync, cash(event, friday.getId()));
 		Version presentation = current(sync, UnitKey.presentation(event.getId(), friday.getId()));
 		assertWrittenInOrder(headNow, register, presentation);
-		assertTrue(HeadRequires.carries(headNow.payload()));
+		assertTrue(HeadRequires.carries(headNow.payload(), Requires.CASH_REGISTERS));
 		assertEquals(130_000, register.payload().get("actualCashAmount").asInt());
 		assertEquals(0, presentation.payload().get("actualCashAmount").asInt(), "die alten Felder sind leer");
 		assertTrue(presentation.payload().get("cashDifferenceComment").isNull());
@@ -194,8 +195,12 @@ class StoreEventRepositoryCashTest {
 
 	// Entfernen und Stehenlassen -->
 
+	/**
+	 * Die Löschung der letzten Kasse nimmt dem Kopf das Merkmal der Kassen. {@code payments} bleibt (KARV-199), deshalb steht
+	 * der Kopf vor der Löschung: Er trägt danach noch ein Merkmal.
+	 */
 	@Test
-	void deletingLastCashRegisterRemovesRequiresAfterDeletion(@TempDir Path appData) throws IOException {
+	void deletingLastCashRegisterRemovesItsFeature(@TempDir Path appData) throws IOException {
 		SyncService sync = started(appData);
 		StoreEventRepository repository = TestRepositories.events(sync);
 		Event event = named("Prunksitzung");
@@ -210,8 +215,8 @@ class StoreEventRepositoryCashTest {
 		Version deletion = current(sync, cash(event, free.getId()));
 		Version headNow = current(sync, head(event));
 		assertTrue(deletion.deleted());
-		assertFalse(headNow.payload().has("requires"), "der Kopf verliert das Merkmal");
-		assertWrittenInOrder(deletion, headNow);
+		assertEquals("[\"payments\"]", headNow.payload().get("requires").toString(), "der Kopf verliert das Merkmal der Kassen");
+		assertWrittenInOrder(headNow, deletion);
 		assertEquals(Set.of(), repository.locallyChangedUnits());
 	}
 
@@ -239,9 +244,10 @@ class StoreEventRepositoryCashTest {
 		Event event = named("Prunksitzung");
 		event.addPresentation("Freitag");
 		TestRepositories.events(sync).saveEvent(event);
-		// ein Kopf mit Merkmal, dessen Kassen dieser Rechner nicht kennt (unterwegs, verpasst oder nie gespeichert)
+		// ein Kopf mit Merkmal, dessen Kassen dieser Rechner nicht kennt (unterwegs, verpasst oder nie gespeichert); payments
+		// trägt er schon vom ersten Speichern
 		new ForeignVersions(sync, appData).write(head(event), "Fremd",
-				payload -> payload.putArray("requires").add("cashRegisters"));
+				payload -> payload.setAll(Requires.with(payload, Requires.CASH_REGISTERS, true)));
 		StoreEventRepository repository = TestRepositories.events(sync);
 		Event loaded = repository.loadEvents().get(0);
 		int versions = sync.history(head(event)).size();
@@ -475,12 +481,12 @@ class StoreEventRepositoryCashTest {
 		// der Kopf, wie A ihn mit der ersten Kasse schreibt; die Kasse selbst ist an B noch nicht angekommen
 		UnitKey head = head(eventA);
 		Version stored = current(a, head);
-		ObjectNode flagged = HeadRequires.with(stored.payload(), true);
+		ObjectNode flagged = Requires.with(stored.payload(), Requires.CASH_REGISTERS, true);
 		a.append("kopf-zuerst", List.of(new Change(head, List.of(stored.id()), flagged, false)));
 		TestSyncServices.tick(a);
 		clock.advance(Duration.ofSeconds(30));
 		TestSyncServices.tick(b);
-		assertTrue(HeadRequires.carries(current(b, head).payload()));
+		assertTrue(HeadRequires.carries(current(b, head).payload(), Requires.CASH_REGISTERS));
 		assertTrue(b.eventUnits(eventA.getId()).stream().noneMatch(unit -> unit.type() == UnitType.CASH_REGISTER));
 		StoreEventRepository repositoryB = TestRepositories.events(b);
 		Event eventB = repositoryB.loadEvents().get(0);
@@ -491,11 +497,11 @@ class StoreEventRepositoryCashTest {
 
 		Version headB = current(b, head);
 		assertEquals("Verkauf an B", headB.payload().get("description").asText(), "der Kopf wurde geschrieben");
-		assertTrue(HeadRequires.carries(headB.payload()), "und behält das Merkmal");
+		assertTrue(HeadRequires.carries(headB.payload(), Requires.CASH_REGISTERS), "und behält das Merkmal");
 		TestSyncServices.tick(b);
 		clock.advance(Duration.ofSeconds(30));
 		TestSyncServices.tick(a);
-		assertTrue(HeadRequires.carries(current(a, head).payload()));
+		assertTrue(HeadRequires.carries(current(a, head).payload(), Requires.CASH_REGISTERS));
 	}
 
 	// <-- Zwei Rechner

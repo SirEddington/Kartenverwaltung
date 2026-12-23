@@ -15,11 +15,14 @@ import org.junit.jupiter.api.Test;
 
 import de.eltviller_carneval_verein.karten.model.Booking;
 import de.eltviller_carneval_verein.karten.model.Event;
+import de.eltviller_carneval_verein.karten.model.Payment;
 import de.eltviller_carneval_verein.karten.model.PaymentStatus;
 import de.eltviller_carneval_verein.karten.model.Presentation;
+import de.eltviller_carneval_verein.karten.model.TestPayments;
 import de.eltviller_carneval_verein.karten.ui.event.BookingTreeAccess;
 import de.eltviller_carneval_verein.karten.ui.sales.SelectionSummary.Line;
 import de.eltviller_carneval_verein.karten.util.BookingTotals;
+import de.eltviller_carneval_verein.karten.util.MoneyFormat;
 
 /**
  * Alle Rechner der App, die ohne Oberfläche erreichbar sind, zeigen für dieselben Buchungen dieselben Beträge:
@@ -80,23 +83,23 @@ class MoneyConsistencyTest {
 		adler.setLastName("Adler");
 		becker = places.booking(presentation, "A", 1, 2);
 		becker.setLastName("Becker");
-		becker.setPaymentStatus(PaymentStatus.CASH);
+		TestPayments.pay(becker, PaymentStatus.CASH);
 
 		presentation.changePrice(NEW_PRICE);
 
 		cardWithoutName = places.booking(presentation, "A", 1, 3);
-		cardWithoutName.setPaymentStatus(PaymentStatus.CARD);
+		TestPayments.pay(cardWithoutName, PaymentStatus.CARD);
 		dorn = places.booking(presentation, "A", 1, 4);
 		dorn.setLastName("Dorn");
-		dorn.setPaymentStatus(PaymentStatus.CARD);
+		TestPayments.pay(dorn, PaymentStatus.CARD);
 		dorn.setEffectivePrice(ABOVE_PRICE);
 		ehrlich = places.booking(presentation, "A", 2, 1);
 		ehrlich.setLastName("Ehrlich");
 		ehrlich.setEffectivePrice(0);
-		ehrlich.setPaymentStatus(PaymentStatus.CASH);
+		TestPayments.pay(ehrlich, PaymentStatus.CASH);
 		fuchs = places.booking(presentation, "A", 2, 1);
 		fuchs.setLastName("Fuchs");
-		fuchs.setPaymentStatus(PaymentStatus.TRANSFER);
+		TestPayments.pay(fuchs, PaymentStatus.TRANSFER);
 		fuchs.setUnassigned(true);
 		graf = places.booking(presentation, "A", 2, 2);
 		graf.setLastName("Graf");
@@ -167,7 +170,28 @@ class MoneyConsistencyTest {
 			countOfMethods += BookingTotals.paidCount(all(), status);
 		}
 		assertEquals(totals.revenueCents(), sumOfMethods, "Summe aller Zahlungsarten (Kassenabgleich) = Einnahmen (Übersicht, Statistik)");
-		assertEquals(totals.paid(), countOfMethods, "Anzahl aller Zahlungsarten = Anzahl bezahlt");
+		assertEquals(totals.paid(), countOfMethods, "ohne geteilte Zahlungen: Anzahl aller Zahlungsarten = Anzahl bezahlt");
+		assertEquals(totals.paid(), BookingTotals.countedBookings(all()), "Zeile Gesamt des Kassenabgleichs = Anzahl bezahlt");
+	}
+
+	/** Teilweise und geteilt bezahlt (KARV-199): Übersicht, Statistik und Kassenabgleich rechnen je Zahlung. */
+	@Test
+	void geteilte_und_teilweise_Zahlung_zaehlen_je_Zahlung() {
+		adler.setPayments(List.of(new Payment(null, PaymentStatus.CARD, 2000, null), new Payment(null, PaymentStatus.CASH, 500, null)));
+		graf.setPayments(List.of(new Payment(null, PaymentStatus.CASH, 1000, null)));
+
+		BookingTotals totals = BookingTotals.of(all());
+		long sumOfMethods = 0;
+		int countOfMethods = 0;
+		for (PaymentStatus status : PaymentStatus.values()) {
+			sumOfMethods += BookingTotals.paidCents(all(), status);
+			countOfMethods += BookingTotals.paidCount(all(), status);
+		}
+		assertEquals(PAID_COUNT + 1, totals.paid(), "Adler ist geteilt bezahlt, Graf nur teilweise");
+		assertEquals(REVENUE + OLD_PRICE + 1000, totals.revenueCents(), "auch die Teilzahlung ist eingenommen");
+		assertEquals(totals.revenueCents(), sumOfMethods, "Summe aller Zahlungsarten = Einnahmen");
+		assertEquals(PAID_COUNT + 2, BookingTotals.countedBookings(all()), "Gesamt zählt jede Buchung mit Zahlung einmal");
+		assertEquals(PAID_COUNT + 3, countOfMethods, "Adler zählt bei Karte und bei Bar");
 	}
 
 	@Test
@@ -188,6 +212,14 @@ class MoneyConsistencyTest {
 		List<Booking> reserved = where(Booking::isReserved);
 		assertEquals(EXPECTED, selectionTotal(reserved), "Kundenfenster, alle reservierten = erwartet");
 		assertEquals(EXPECTED, bulkEditTotal(reserved), "Sitz-Dialog, alle reservierten = erwartet");
+
+		// "bezahlt X von Y" im Sitz-Dialog (KARV-199): X zählt jede Zahlung, auch die Teilzahlung von Graf
+		graf.setPayments(List.of(new Payment(null, PaymentStatus.CASH, 1000, null)));
+		BookingTotals totals = BookingTotals.of(all());
+		assertEquals(REVENUE + 1000, totals.revenueCents(), "Einnahmen mit der Teilzahlung");
+		assertEquals("bezahlt " + MoneyFormat.formatCents(totals.revenueCents()) + " von " + MoneyFormat.formatCents(totals.potentialCents()),
+				new SeatBulkEdit(all()).paymentHeader(), "Sitz-Dialog: gezahlt = Einnahmen, Summe der Preise = potenziell");
+		assertEquals(POTENTIAL, bulkEditTotal(all()), "\"Gesamt\" bleibt die Summe der Preise");
 	}
 
 	@Test

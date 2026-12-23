@@ -27,9 +27,11 @@ import de.eltviller_carneval_verein.karten.model.Hall;
 import de.eltviller_carneval_verein.karten.model.Presentation;
 import de.eltviller_carneval_verein.karten.model.Seat;
 import de.eltviller_carneval_verein.karten.model.SeatingPlan;
+import de.eltviller_carneval_verein.karten.repository.BookingPayments;
 import de.eltviller_carneval_verein.karten.repository.LockedUnitException;
 import de.eltviller_carneval_verein.karten.repository.StoreEventRepository;
 import de.eltviller_carneval_verein.karten.repository.StoreHallRepository;
+import de.eltviller_carneval_verein.karten.store.ChainStep;
 import de.eltviller_carneval_verein.karten.store.ConflictInput;
 import de.eltviller_carneval_verein.karten.store.ConflictNote;
 import de.eltviller_carneval_verein.karten.store.ConflictNote.FieldConflict;
@@ -276,10 +278,13 @@ public final class ConflictActions {
 		return value != null && value.path("unassigned").asBoolean(false);
 	}
 
-	/** Die Feldgruppe des Vermerks; {@code null} ohne Vermerk oder wenn er die Gruppe nicht hat. */
+	/**
+	 * Die Feldgruppe des Vermerks ({@link BookingPayments#conflictsOf}); {@code null} ohne Vermerk oder wenn er die Gruppe
+	 * nicht hat.
+	 */
 	private static FieldConflict fieldOf(ConflictNote note, String group) {
 		return note == null ? null
-				: note.fields().stream().filter(field -> field.group().equals(group)).findFirst().orElse(null);
+				: BookingPayments.conflictsOf(note).stream().filter(field -> field.group().equals(group)).findFirst().orElse(null);
 	}
 
 	/**
@@ -491,7 +496,7 @@ public final class ConflictActions {
 
 	/**
 	 * Übernimmt den eigenen Wert einer Feldgruppe: Das Modell bekommt die Felder der Gruppe aus dem Vermerk
-	 * ({@link FieldConflict#mine()}), dann wird das Event gespeichert. Die Änderung gilt für das Ziel des Vermerks
+	 * ({@link #valueToTake}), dann wird das Event gespeichert. Die Änderung gilt für das Ziel des Vermerks
 	 * ({@link OpenConflict#target()}), bei einer Buchung für die Einheit, auf der sie jetzt lebt ({@link #actionUnit}). Beim
 	 * Vermerk "Platz" zieht sie, wenn sie nicht auf dem eigenen Sitz steht, dorthin um
 	 * wie beim Zuweisen ({@link #assignAndSave}). Hat der Vermerk nur eine Gruppe, ist die Zeile danach bestätigt; bei mehreren erst, wenn jede
@@ -529,7 +534,7 @@ public final class ConflictActions {
 		ObjectNode before = events.payloadOf(unit);
 		VersionId versionBefore = versionOf(unit);
 		saveOrUndo(unit, versionBefore, this::writtenDespite, () -> {
-			events.applyGroup(unit, group, conflict.mine());
+			events.applyGroup(unit, group, valueToTake(row.conflict(), conflict));
 			save(event);
 		}, e -> {
 			try {
@@ -540,7 +545,7 @@ public final class ConflictActions {
 		});
 		events.announceChange(event, Set.of(unit));
 		// mehrere Gruppen: Die Zeile bleibt offen, bis jede übernommen ist (oder der Nutzer sie mit "Erledigt" schließt)
-		if (row.conflict().note().fields().size() == 1 || allAdopted(row.conflict())) {
+		if (BookingPayments.conflictsOf(row.conflict().note()).size() == 1 || allAdopted(row.conflict())) {
 			acknowledge(row);
 		}
 	}
@@ -565,6 +570,9 @@ public final class ConflictActions {
 	 * Ob das Modell den eigenen Wert der Feldgruppe schon hat ("übernommen"): Jedes Feld des eigenen Werts aus dem Vermerk
 	 * steht so im Modell der Einheit, auf der die Aktion wirkt. Abgeleitet aus dem Modell, nichts davon ist gespeichert.
 	 * Nur für Feldkonflikte von Event, Vorstellung und Buchung; sonst und bei einer Gruppe ohne Felder {@code false}.
+	 * Zahlungen ({@link BookingPayments#carries}) vergleicht sie nur mit derselben Buchung; dort ist auch "keine Zahlung" ein
+	 * Wert. Eine eigene Zahlung ohne Betrag gilt auch mit dem früheren Preis als Betrag als übernommen, wenn dieser wieder
+	 * gilt: So hat sie das Übernehmen geschrieben, wenn der eigene Preis erst nach ihr übernommen wurde.
 	 */
 	public boolean isAdopted(OpenConflict conflict, String group) {
 		ConflictNote note = conflict.note();
@@ -572,7 +580,8 @@ public final class ConflictActions {
 			return false;
 		}
 		FieldConflict field = fieldOf(note, group);
-		if (field == null || field.mine().isEmpty()) {
+		boolean payments = isPayments(conflict, group);
+		if (field == null || field.mine().isEmpty() && !payments) {
 			return false;
 		}
 		ObjectNode payload;
@@ -583,6 +592,12 @@ public final class ConflictActions {
 		}
 		if (payload == null) {
 			return false;
+		}
+		if (payments) {
+			String bookingId = ConflictInput.bookingIdOf(payload);
+			return bookingId != null && bookingId.equals(bookingIdOf(conflict))
+					&& (BookingPayments.carries(payload, group, valueToTake(conflict, field))
+							|| BookingPayments.carries(payload, group, withFormerPrice(conflict, field.mine())));
 		}
 		if (PLACE_GROUP.equals(group) && isUnassigned(field.mine())) {
 			// "ohne Platz" ist übernommen, sobald die Buchung ohne Platz steht; der alte Sitz im eigenen Wert zählt dann nicht
@@ -598,6 +613,89 @@ public final class ConflictActions {
 		return true;
 	}
 
+	/** Ob die Feldgruppe die Zahlungen einer Buchung betrifft. */
+	private static boolean isPayments(OpenConflict conflict, String group) {
+		return conflict.unit().type() == UnitType.BOOKING && BookingPayments.isPaymentGroup(group);
+	}
+
+	/**
+	 * Der eigene Wert der Gruppe, wie er ins Modell kommt: der aus dem Vermerk. Eine eigene Zahlung ohne Betrag meint aber den
+	 * Preis, der in der eigenen Fassung galt ({@link #formerPrice}); gilt jetzt ein anderer, bekommt sie ihn als Betrag, sonst
+	 * stiege oder fiele mit dem Übernehmen still die gezahlte Summe (KARV-199). Ist er unbekannt, bleibt sie ohne Betrag.
+	 */
+	private ObjectNode valueToTake(OpenConflict conflict, FieldConflict field) {
+		if (!isPayments(conflict, field.group()) || !BookingPayments.hasAmountless(field.mine())
+				|| !(events.modelObject(actionUnit(conflict)) instanceof Booking booking)) {
+			return field.mine();
+		}
+		Integer former = formerPrice(conflict);
+		return former == null || former == booking.getEffectivePrice() ? field.mine()
+				: BookingPayments.withAmounts(field.mine(), former);
+	}
+
+	/** Der eigene Ausschnitt, jede Zahlung ohne Betrag mit dem früheren Preis ({@link #formerPrice}), wenn er bekannt ist. */
+	private ObjectNode withFormerPrice(OpenConflict conflict, ObjectNode mine) {
+		Integer former = BookingPayments.hasAmountless(mine) ? formerPrice(conflict) : null;
+		return former == null ? mine : BookingPayments.withAmounts(mine, former);
+	}
+
+	/**
+	 * Der Preis, der in der weichenden eigenen Fassung der Buchung galt: ihr Einzelpreis, sonst der Standardpreis der
+	 * Vorstellung, den sie kannte ({@link #defaultPriceAt}); {@code null}, wenn er sich nicht ermitteln lässt.
+	 */
+	private Integer formerPrice(OpenConflict conflict) {
+		Version mine = dropped(conflict);
+		if (mine == null || mine.deleted() || mine.payload() == null || mine.newerContent()) {
+			return null;
+		}
+		JsonNode own = mine.payload().path("price");
+		if (own.isInt()) {
+			return own.asInt();
+		}
+		// dropped hat sich die Einheit der Version gemerkt
+		UnitKey unit = dropped.keySet().stream().filter(ref -> ref.id().equals(mine.id())).findFirst().orElseThrow().unit();
+		try {
+			return defaultPriceAt(UnitKey.presentation(unit.eventId(), unit.presentationId()), forkOf(unit, mine));
+		} catch (IOException e) {
+			return null;
+		}
+	}
+
+	/**
+	 * Der letzte Stand der gültigen Kette, auf dem die weichende Version aufbaut; ohne einen solchen ihr ältester lesbarer
+	 * Vorgänger oder sie selbst.
+	 */
+	private Version forkOf(UnitKey unit, Version lost) throws IOException {
+		Set<VersionId> chain = new HashSet<>();
+		sync.chains(List.of(unit)).get(unit).forEach(step -> chain.add(step.version()));
+		Version fork = lost;
+		while (fork.firstParent() != null && !chain.contains(fork.id())) {
+			Version parent = sync.version(unit, fork.firstParent());
+			if (parent == null) {
+				break;
+			}
+			fork = parent;
+		}
+		return fork;
+	}
+
+	/**
+	 * Der Standardpreis der Vorstellung, als {@code booking} geschrieben wurde. Der heutige taugt nicht: Hat ihn ein anderer
+	 * Rechner gleichzeitig geändert, kannte die eigene Fassung ihn nicht ({@link Presentation#changePrice} hält sonst den
+	 * bisherigen an der Buchung fest).
+	 */
+	private Integer defaultPriceAt(UnitKey presentation, Version booking) throws IOException {
+		VersionId known = null;
+		for (ChainStep step : sync.chains(List.of(presentation)).get(presentation)) {
+			boolean before = step.version().compareTo(booking.id()) <= 0 || step.saveId().equals(booking.saveId());
+			if (before && !step.deleted()) {
+				known = step.version();
+			}
+		}
+		Version version = known == null ? null : sync.version(presentation, known);
+		return version == null ? null : version.payload().path("price").asInt();
+	}
+
 	/** Gleiche Werte; ein fehlendes Feld gilt als {@code null}, Zahlen zählen nach ihrem Wert. */
 	private static boolean sameValue(JsonNode now, JsonNode wanted) {
 		JsonNode left = now == null ? NullNode.getInstance() : now;
@@ -609,8 +707,8 @@ public final class ConflictActions {
 
 	/** Ob jede Gruppe des Vermerks schon übernommen ist. */
 	private boolean allAdopted(OpenConflict conflict) {
-		return !conflict.note().fields().isEmpty()
-				&& conflict.note().fields().stream().allMatch(field -> isAdopted(conflict, field.group()));
+		List<FieldConflict> fields = BookingPayments.conflictsOf(conflict.note());
+		return !fields.isEmpty() && fields.stream().allMatch(field -> isAdopted(conflict, field.group()));
 	}
 
 	/**

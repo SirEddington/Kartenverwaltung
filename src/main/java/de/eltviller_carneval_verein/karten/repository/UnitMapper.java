@@ -125,6 +125,7 @@ final class UnitMapper {
 	/**
 	 * Zerlegt das Event in Kopf, Kassen, Vorstellungen und Buchungen mit Daten, in der Reihenfolge: Kopf, Kassen nach
 	 * Kennung, dann je Vorstellung sie selbst und ihre Buchungen. Der Kopf enthält weder Vorstellungen noch Kassen. Jede
+	 * Buchung trägt {@code "requires": ["payments"]} (KARV-199, {@link BookingPayments#withRequires}). Jede
 	 * Kasse der Liste ergibt eine Einheit, außer einer Vorstellungskasse ohne eigene Daten
 	 * ({@link CashRegisters#hasOwnData}): Für sie wird keine Einheit neu angelegt, nur eine gespeicherte weitergeschrieben
 	 * (ein auf 0 gesetzter Ist-Betrag ist eine Feldänderung, keine Löschung). Das Event bleibt unverändert.
@@ -168,7 +169,7 @@ final class UnitMapper {
 							+ presentation.getName() + "\", " + booking.getTableLabel() + ", Sitz "
 							+ booking.getSeatNumber() + "). Es wurde nichts gespeichert.");
 				}
-				parts.add(new UnitPayload(key, (ObjectNode) bookingNodes.get(j)));
+				parts.add(new UnitPayload(key, BookingPayments.withRequires((ObjectNode) bookingNodes.get(j))));
 			}
 		}
 		return parts;
@@ -240,10 +241,11 @@ final class UnitMapper {
 	 * Änderungen, also vor der neuen Version des Kopfs. Scheitert das Speichern danach, sieht der Wiederholversuch den Kopf
 	 * noch gelöscht und räumt erneut, ohne Schon-Gelöschtes zu wiederholen; lebte der Kopf zuerst, wären die alten Kinder
 	 * nach einem Fehler sofort wieder sichtbar.</li>
-	 * <li>Event-Kopf und {@code requires} (KARV-144): Der Kopf bekommt das Merkmal der Kassen, wie {@link HeadRequires#adjust}
-	 * es aus dem Stand des Versionsspeichers ableitet, und wird dafür auch ohne andere Änderung geschrieben; der Vergleich
-	 * mit {@link #sameAsModel} gilt damit dem Kopf samt abgeleitetem Merkmal. Dieselbe Stelle ordnet die Kassen und den Kopf
-	 * in die Reihenfolge des Speichervorgangs ein.</li>
+	 * <li>Event-Kopf und {@code requires} (KARV-144, KARV-199): Der Kopf bekommt die Merkmale, wie {@link HeadRequires#adjust}
+	 * sie aus dem Stand des Versionsspeichers und dem Speichervorgang ableitet, und wird dafür auch ohne eigene Änderung
+	 * geschrieben, nie aber in einem Speichervorgang, der sonst nichts schreibt, allein wegen {@code payments}. Der Vergleich
+	 * mit {@link #sameAsModel} gilt dem Kopf ohne {@code requires}. Dieselbe Stelle ordnet die Kassen und den Kopf in die
+	 * Reihenfolge des Speichervorgangs ein. Buchungen tragen {@code requires} schon aus {@link #decompose}.</li>
 	 * </ul>
 	 * Gesperrte Inhalte fasst das Speichern nicht an (KARV-135); geprüft wird dafür am Stand des Versionsspeichers, nicht
 	 * nur am Vergleichsstand (der kennt eine fremde, zurückgestellte Sperre nicht):
@@ -982,8 +984,10 @@ final class UnitMapper {
 	private static <T> T parse(UnitSnapshot snapshot, Class<T> type, Function<T, String> mismatchOf) {
 		T value;
 		try {
-			// treeToValue verändert den Baum nicht; die Payloads gehören dem Index
-			value = MAPPER.treeToValue(snapshot.payload(), type);
+			// treeToValue verändert den Baum nicht, upgraded arbeitet auf einer Kopie; die Payloads gehören dem Index. Eine
+			// Buchung aus v1.1 wird vorher in die Liste der Zahlungen umgewandelt (KARV-199).
+			ObjectNode payload = type == Booking.class ? BookingPayments.upgraded(snapshot.payload()) : snapshot.payload();
+			value = MAPPER.treeToValue(payload, type);
 		} catch (JsonProcessingException | RuntimeException e) {
 			LOG.warning("Die Einheit " + snapshot.unit().relativePath() + " lässt sich nicht lesen: "
 					+ StoreMessages.describe(e).lines().findFirst().orElse(""));
@@ -1030,11 +1034,10 @@ final class UnitMapper {
 	/**
 	 * Der Stand einer Einheit, wie dieses Programm ihn aus der Datei macht (Rundlauf): gelesen ({@link #readUnit}) und
 	 * geformt wie in {@link #decompose}: der Event-Kopf ohne Vorstellungen, Kassen und {@code requires}, die Vorstellung
-	 * ohne Buchungen, Kasse, Buchung und Halle normalisiert. Felder, die das Modell beim Lesen verwirft (etwa aus einer
-	 * anderen Programmversion), fehlen darin, Felder, die der Datei fehlen, stehen darin mit dem Wert des Modells, und
-	 * unbekannte Felder und Rückfall-Enums sind erhalten
-	 * (KARV-128, KARV-133). Nur so ist ein unverändert geladenes Objekt gleich seinem Stand. Gilt für jeden Snapshot, auch
-	 * für fremde.
+	 * ohne Buchungen, die Buchung mit {@code "requires": ["payments"]} (auch eine aus v1.1), Kasse und Halle normalisiert.
+	 * Felder, die das Modell beim Lesen verwirft (etwa aus einer anderen Programmversion), fehlen darin, Felder, die der
+	 * Datei fehlen, stehen darin mit dem Wert des Modells, und unbekannte Felder und Rückfall-Enums sind erhalten (KARV-128,
+	 * KARV-133). Nur so ist ein unverändert geladenes Objekt gleich seinem Stand. Gilt für jeden Snapshot, auch für fremde.
 	 *
 	 * @return {@code null}, wenn sich die Einheit nicht lesen lässt (siehe {@link #readUnit}); sie gilt dann als verändert
 	 */
@@ -1048,7 +1051,9 @@ final class UnitMapper {
 		// requires leitet das Speichern ab; allein macht es den Kopf nicht zum veränderten
 		case EVENT -> HeadRequires.withoutRequires(node).remove(NOT_IN_HEAD);
 		case PRESENTATION -> node.remove(BOOKINGS);
-		case BOOKING, HALL, CASH_REGISTER -> {
+		// wie im Zerlegen: Eine Buchung aus v1.1 ohne Merkmal gleicht so ihrem unveränderten Stand im Modell
+		case BOOKING -> node = BookingPayments.withRequires(node);
+		case HALL, CASH_REGISTER -> {
 		}
 		}
 		return node;

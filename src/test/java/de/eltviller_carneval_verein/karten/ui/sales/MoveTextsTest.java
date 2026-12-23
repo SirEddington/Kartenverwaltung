@@ -22,6 +22,7 @@ import de.eltviller_carneval_verein.karten.model.Presentation;
 import de.eltviller_carneval_verein.karten.model.Seat;
 import de.eltviller_carneval_verein.karten.model.SeatingPlan;
 import de.eltviller_carneval_verein.karten.model.Table;
+import de.eltviller_carneval_verein.karten.model.TestPayments;
 
 /** Texte und Auswahl der Quellen beim Verschieben von Buchungen (KARV-140). */
 class MoveTextsTest {
@@ -118,7 +119,7 @@ class MoveTextsTest {
 	void barTextForOneSourceWithoutName() {
 		Booking nameless = fixture.bookingOn(a3s2);
 		nameless.setComment("reserviert");
-		nameless.setPaymentStatus(PaymentStatus.CASH);
+		TestPayments.pay(nameless, PaymentStatus.CASH);
 
 		assertEquals("Ziel wählen für Buchung ohne Namen (Tisch A3, Sitz 2): Platz anklicken.",
 				MoveTexts.barText(List.of(Source.of(nameless)), 0));
@@ -168,7 +169,7 @@ class MoveTextsTest {
 	@Test
 	void confirmLineWithoutCustomerName() {
 		Booking nameless = fixture.bookingOn(a3s2);
-		nameless.setPaymentStatus(PaymentStatus.CASH);
+		TestPayments.pay(nameless, PaymentStatus.CASH);
 
 		assertEquals(List.of("Buchung ohne Namen: Tisch A3, Sitz 2 → Tisch B1, Sitz 5"),
 				MoveTexts.confirmLines(planOf(List.of(nameless), b1s5)));
@@ -314,7 +315,7 @@ class MoveTextsTest {
 		Booking anna = fixture.person(a3s2, "Anna", "Müller");
 		Booking nameless = fixture.bookingOn(a3s3);
 		nameless.setComment("reserviert");
-		nameless.setPaymentStatus(PaymentStatus.CASH);
+		TestPayments.pay(nameless, PaymentStatus.CASH);
 
 		assertEquals("Tisch A3, Sitz 1 – frei", MoveTexts.targetRow(a3s1, null, false));
 		assertEquals("Tisch A3, Sitz 2 – Anna Müller", MoveTexts.targetRow(a3s2, anna, false));

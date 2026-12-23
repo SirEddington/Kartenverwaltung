@@ -22,6 +22,7 @@ import de.eltviller_carneval_verein.karten.model.Event;
 import de.eltviller_carneval_verein.karten.model.Hall;
 import de.eltviller_carneval_verein.karten.model.HallObject;
 import de.eltviller_carneval_verein.karten.model.PaymentStatus;
+import de.eltviller_carneval_verein.karten.model.Payments;
 import de.eltviller_carneval_verein.karten.model.Presentation;
 import de.eltviller_carneval_verein.karten.model.Seat;
 import de.eltviller_carneval_verein.karten.model.SeatingPlan;
@@ -48,6 +49,9 @@ import de.eltviller_carneval_verein.karten.repository.TestRepositories;
  * <li>Ab 1.2 (KARV-144): die Vorstellung „Samstag“ mit Ist-Betrag nur in den alten Feldern, je eine Kasse der drei
  * Arten (Vorstellungskasse „Freitag“, gemeinsame Kasse, freie Kasse „Vorverkauf Rathaus“) und im Kopf des Events
  * {@code requires: ["cashRegisters"]}. Ein Ordner mit diesem Inhalt lädt nur 1.2 oder neuer.</li>
+ * <li>Ab 1.2 (KARV-199): Die Zahlungen stehen als Liste {@code payments} an der Buchung, und jede Buchung mit Zahlung
+ * trägt {@code requires: ["payments"]}. Meier ist geteilt bezahlt (bar und Karte), Becker hat eine Erstattung
+ * (Überweisung, danach ein Teil bar zurück). Die erste Zahlung hat bei jeder Buchung die oben genannte Art.</li>
  * </ul>
  * Aufruf mit dem Zielordner, etwa {@code src/test/resources/format-samples/<version>}: Das Beispiel entsteht in einem
  * temporären Datenordner (nie im echten der App), sein Unterordner {@code data} kommt unverändert als {@code data.zip}
@@ -179,11 +183,18 @@ public final class FormatSampleGenerator {
 		friday.setHallId(hall.getId());
 		friday.setSeatingPlanId(plan.getId());
 		BookingSync.sync(friday, plan, Set.of());
-		book(friday, plan.getSeats().get(0), "Müller", PaymentStatus.NONE);
-		book(friday, plan.getSeats().get(1), "Meier", PaymentStatus.CASH);
-		book(friday, plan.getSeats().get(2), "Schmitz", PaymentStatus.CARD);
-		book(friday, plan.getSeats().get(3), "Becker", PaymentStatus.TRANSFER);
-		book(friday, extra, "Schulz", PaymentStatus.CASH);
+		LocalDate paid = LocalDate.of(2026, 11, 3);
+		book(friday, plan.getSeats().get(0), "Müller"); // nur reserviert
+		// geteilt bezahlt (ab 1.2): bar und Karte
+		Booking meier = book(friday, plan.getSeats().get(1), "Meier");
+		Payments.add(meier, PaymentStatus.CASH, 1500, paid);
+		Payments.add(meier, PaymentStatus.CARD, 1000, paid);
+		Payments.add(book(friday, plan.getSeats().get(2), "Schmitz"), PaymentStatus.CARD, 2500, paid);
+		// mit Erstattung (ab 1.2): zu viel überwiesen, der Rest bar zurück
+		Booking becker = book(friday, plan.getSeats().get(3), "Becker");
+		Payments.add(becker, PaymentStatus.TRANSFER, 3000, paid);
+		Payments.add(becker, PaymentStatus.CASH, -500, LocalDate.of(2026, 11, 4));
+		Payments.add(book(friday, extra, "Schulz"), PaymentStatus.CASH, 2500, paid);
 		events.saveEvent(event);
 
 		// der Sitz von Schulz wird im Plan gelöscht
@@ -214,14 +225,12 @@ public final class FormatSampleGenerator {
 		return new Sample(hall, event);
 	}
 
-	private static void book(Presentation presentation, Seat seat, String lastName, PaymentStatus status) {
+	/** Reserviert den Sitz auf den Namen und liefert die Buchung. */
+	private static Booking book(Presentation presentation, Seat seat, String lastName) {
 		Booking booking = presentation.getBookings().stream().filter(b -> seat.getId().equals(b.getSeatId()))
 				.findFirst().orElseThrow();
 		booking.setLastName(lastName);
-		booking.setPaymentStatus(status);
 		booking.setReservationDate(LocalDate.of(2026, 11, 2));
-		if (status.isPaid()) {
-			booking.setPaymentDate(LocalDate.of(2026, 11, 3));
-		}
+		return booking;
 	}
 }

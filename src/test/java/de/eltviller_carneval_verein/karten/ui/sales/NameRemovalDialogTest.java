@@ -10,6 +10,7 @@ import de.eltviller_carneval_verein.karten.model.Booking;
 import de.eltviller_carneval_verein.karten.model.Event;
 import de.eltviller_carneval_verein.karten.model.PaymentStatus;
 import de.eltviller_carneval_verein.karten.model.Presentation;
+import de.eltviller_carneval_verein.karten.model.TestPayments;
 
 /** Der Text der Rückfrage, wenn der Nachname gelöscht wird und andere Daten bleiben (KARV-121). */
 class NameRemovalDialogTest {
@@ -37,11 +38,11 @@ class NameRemovalDialogTest {
 	void messageForASinglePaidBookingWarnsAboutPayment() {
 		presentation.changePrice(2000);
 		Booking booking = withoutName(1);
-		booking.setPaymentStatus(PaymentStatus.CASH);
+		TestPayments.pay(booking, PaymentStatus.CASH);
 		booking.setCollected(true);
 
 		assertEquals("Der Name ist gelöscht, aber andere Daten bleiben (Zahlung, abgeholt). Buchung stornieren?\n"
-				+ "Die Buchung ist bezahlt (20,00 €) und abgeholt – an die Rückzahlung denken.",
+				+ "Die Buchung hat Zahlungen (20,00 €) und ist abgeholt – an die Rückzahlung denken.",
 				NameRemovalDialog.message(List.of(booking)));
 	}
 

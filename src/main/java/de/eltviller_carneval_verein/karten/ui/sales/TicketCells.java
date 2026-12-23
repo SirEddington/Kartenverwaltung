@@ -1,10 +1,12 @@
 package de.eltviller_carneval_verein.karten.ui.sales;
 
+import java.util.List;
 import java.util.function.Function;
 
 import de.eltviller_carneval_verein.karten.model.Booking;
 import javafx.beans.property.SimpleBooleanProperty;
 import javafx.beans.value.ObservableValue;
+import javafx.scene.control.Tooltip;
 import javafx.scene.control.TreeItem;
 import javafx.scene.control.TreeTableCell;
 import javafx.scene.control.TreeTableColumn;
@@ -13,7 +15,6 @@ import javafx.scene.control.TreeTableView;
 import javafx.scene.control.cell.CheckBoxTreeTableCell;
 import javafx.scene.control.cell.ComboBoxTreeTableCell;
 import javafx.util.Callback;
-import javafx.util.StringConverter;
 
 /**
  * Zellen der Kartentabelle als Baumtabelle (KARV-193, Spec Abschnitte 4 und 9): Werte und Bedienelemente gibt es nur in
@@ -50,10 +51,15 @@ final class TicketCells {
 		return column -> new CheckBoxCell(state);
 	}
 
-	/** Auswahlliste mit festen Werten. */
-	@SafeVarargs
-	static <T> Callback<TreeTableColumn<TicketRow, T>, TreeTableCell<TicketRow, T>> comboBox(StringConverter<T> converter, T... items) {
-		return column -> new ComboBoxCell<>(converter, items);
+	/**
+	 * Auswahlliste, deren Einträge {@code choices} beim Beginn des Bearbeitens für die Buchung der Zeile liefert. Enter ohne
+	 * Auswahl übernimmt den angezeigten Text, auch wenn er nicht unter den Einträgen ist.
+	 *
+	 * @param tooltip Tooltip der Zelle zur Buchung; {@code null}: keiner
+	 */
+	static Callback<TreeTableColumn<TicketRow, String>, TreeTableCell<TicketRow, String>> comboBox(Function<BookingDTO, List<String>> choices,
+			Function<BookingDTO, String> tooltip) {
+		return column -> new ComboBoxCell(choices, tooltip);
 	}
 
 	/** Tisch: "A3" bzw. "3"; ohne Platz "Ohne Platz (bisher A3)". */
@@ -133,22 +139,30 @@ final class TicketCells {
 	}
 
 	/** {@link ComboBoxTreeTableCell}, die in Gruppenzeilen nichts zeigt und sich dort nicht bearbeiten lässt. */
-	private static final class ComboBoxCell<T> extends ComboBoxTreeTableCell<TicketRow, T> {
+	private static final class ComboBoxCell extends ComboBoxTreeTableCell<TicketRow, String> {
 
-		@SafeVarargs
-		ComboBoxCell(StringConverter<T> converter, T... items) {
-			super(converter, items);
+		private final Function<BookingDTO, List<String>> choices;
+		private final Function<BookingDTO, String> tooltip;
+
+		ComboBoxCell(Function<BookingDTO, List<String>> choices, Function<BookingDTO, String> tooltip) {
+			this.choices = choices;
+			this.tooltip = tooltip;
 		}
 
 		@Override
-		public void updateItem(T item, boolean empty) {
+		public void updateItem(String item, boolean empty) {
 			super.updateItem(item, empty);
 			hideInGroupRow(this, empty);
+			BookingDTO dto = empty ? null : dtoAt(this);
+			String text = dto == null ? null : tooltip.apply(dto);
+			setTooltip(text == null ? null : new Tooltip(text));
 		}
 
 		@Override
 		public void startEdit() {
 			if (!refusedInGroupRow(this)) {
+				// vor super: Dort übernimmt die Liste den angezeigten Text als Wert, auch wenn er nicht zur Wahl steht
+				getItems().setAll(choices.apply(dtoAt(this)));
 				super.startEdit();
 			}
 		}

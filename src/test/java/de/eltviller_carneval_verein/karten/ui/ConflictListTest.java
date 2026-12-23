@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.time.Instant;
+import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -13,10 +14,13 @@ import java.util.Map;
 
 import org.junit.jupiter.api.Test;
 
+import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.JsonNodeFactory;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 
 import de.eltviller_carneval_verein.karten.model.Hall;
+import de.eltviller_carneval_verein.karten.model.Payment;
+import de.eltviller_carneval_verein.karten.model.PaymentStatus;
 import de.eltviller_carneval_verein.karten.model.SeatingPlan;
 import de.eltviller_carneval_verein.karten.store.ConflictNote;
 import de.eltviller_carneval_verein.karten.store.ConflictNote.FieldConflict;
@@ -257,8 +261,8 @@ class ConflictListTest {
 		assertEquals("–, –", rows.get(0).fields().get(0).valid(), "unbekannte Halle und Bestuhlung wie in den Tabellen");
 		assertEquals("A, 3, 2", rows.get(1).fields().get(0).mine(), "die Sitz-ID steht nicht da");
 		assertEquals("A, 3, 4", rows.get(1).fields().get(0).valid());
-		assertEquals("Überweisung", rows.get(1).fields().get(1).mine());
-		assertEquals("NEU_IN_SPAETERER_APP", rows.get(1).fields().get(1).valid(), "ein unbekannter Wert bleibt, wie er ist");
+		assertEquals("Überweisung, Preis der Buchung", rows.get(1).fields().get(1).mine());
+		assertEquals("NEU_IN_SPAETERER_APP, Preis der Buchung", rows.get(1).fields().get(1).valid(), "ein unbekannter Wert bleibt, wie er ist");
 	}
 
 	@Test
@@ -288,7 +292,7 @@ class ConflictListTest {
 						JsonNodeFactory.instance.objectNode().put("paymentStatus", "NONE").putNull("paidAmount"))),
 				null, null, nextId())));
 
-		assertEquals("Bar, 20,00 €", list.rows().get(0).fields().get(0).mine());
+		assertEquals("Bar 20,00 €", list.rows().get(0).fields().get(0).mine());
 	}
 
 	@Test
@@ -305,8 +309,8 @@ class ConflictListTest {
 
 		List<Row> rows = list.rows();
 
-		assertEquals("Karte, 31.10.2026", rows.get(0).fields().get(0).mine());
-		assertEquals("Bar, kein Datum", rows.get(0).fields().get(0).valid(), "was kein Datum ist, bleibt, wie es ist");
+		assertEquals("Karte, Preis der Buchung, am 31.10.2026", rows.get(0).fields().get(0).mine());
+		assertEquals("Bar, Preis der Buchung, am kein Datum", rows.get(0).fields().get(0).valid(), "was kein Datum ist, bleibt, wie es ist");
 		assertEquals("01.02.2027", rows.get(1).fields().get(0).mine());
 	}
 
@@ -361,4 +365,73 @@ class ConflictListTest {
 		assertNull(ConflictList.placeText(new ConflictNote(Kind.DOUBLE_SALE, "me", null, List.of(), null,
 				JsonNodeFactory.instance.objectNode().put("rowLabel", "A"), null)), "ohne Tischnummer ist es kein Platz");
 	}
+
+	// Zahlungen (KARV-199) -->
+
+	/** Der Ausschnitt mit Zahlungen, je Zahlung Kennung, Art, Betrag und Datum. */
+	private static ObjectNode payments(Payment... payments) {
+		ObjectNode slice = JsonNodeFactory.instance.objectNode();
+		ArrayNode list = slice.putArray("payments");
+		for (Payment payment : payments) {
+			ObjectNode entry = list.addObject().put("id", payment.getId()).put("method", payment.getMethod().name());
+			if (payment.getAmount() != null) {
+				entry.put("amount", payment.getAmount());
+			}
+			if (payment.getDate() != null) {
+				entry.put("date", payment.getDate().toString());
+			}
+		}
+		return slice;
+	}
+
+	private List<ConflictList.FieldRow> fieldsOf(FieldConflict... conflicts) {
+		source.clear();
+		source.add(conflict(seat("s1"), "a", new ConflictNote(Kind.FIELDS, "me", null, List.of(conflicts), null, null, nextId())));
+		return list.rows().get(0).fields();
+	}
+
+	private static final Payment CARD = new Payment("p1", PaymentStatus.CARD, 1500, LocalDate.of(2026, 12, 14));
+	private static final Payment CASH = new Payment("p2", PaymentStatus.CASH, 300, LocalDate.of(2027, 1, 9));
+
+	@Test
+	void disputedPaymentShowsTypeAmountAndDate() {
+		ConflictList.FieldRow field = fieldsOf(new FieldConflict("payment:p1", payments(CARD), payments())).get(0);
+
+		assertEquals("payment:p1", field.group());
+		assertEquals("Zahlung", field.label());
+		assertEquals("Karte 15,00 € am 14.12.2026", field.mine());
+		assertEquals("(entfernt)", field.valid());
+	}
+
+	/** Bei mehreren strittigen Zahlungen nennt die Bezeichnung die Zahlung: Sonst sähen ihre Knöpfe gleich aus. */
+	@Test
+	void severalDisputedPaymentsAreNamedInTheLabel() {
+		List<ConflictList.FieldRow> fields = fieldsOf(new FieldConflict("payment:p1", payments(CARD), payments()),
+				new FieldConflict("payment:p2", payments(), payments(CASH)));
+
+		assertEquals(List.of("Zahlung Karte 15,00 € am 14.12.2026", "Zahlung Bar 3,00 € am 09.01.2027"),
+				fields.stream().map(ConflictList.FieldRow::label).toList());
+	}
+
+	/** Die ganze Liste ist strittig (verschiedene Buchungen): kein alter Vermerk, je Zahlung eine Zeile. */
+	@Test
+	void wholeListShowsEveryPaymentOnItsOwnLine() {
+		ConflictList.FieldRow field = fieldsOf(
+				new FieldConflict("payment", payments(CARD, CASH), JsonNodeFactory.instance.objectNode())).get(0);
+
+		assertEquals("payment", field.group());
+		assertEquals("Zahlungen", field.label());
+		assertEquals("Karte 15,00 € am 14.12.2026\nBar 3,00 € am 09.01.2027", field.mine());
+		assertEquals("(leer)", field.valid());
+		assertEquals("Zahlungen: dein Wert:\nKarte 15,00 € am 14.12.2026\nBar 3,00 € am 09.01.2027\ngültig: (leer)",
+				ConflictDialog.valuesText(field));
+	}
+
+	@Test
+	void valuesTextOfOneLineStaysOnOneLine() {
+		assertEquals("Preis: dein Wert: 35,00 € / gültig: 40,50 €",
+				ConflictDialog.valuesText(new ConflictList.FieldRow("price", "Preis", "35,00 €", "40,50 €", false)));
+	}
+
+	// <-- Zahlungen
 }

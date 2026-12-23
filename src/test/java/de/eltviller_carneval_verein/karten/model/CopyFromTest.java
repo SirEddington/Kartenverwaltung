@@ -15,6 +15,7 @@ import java.util.List;
 import org.junit.jupiter.api.Test;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.IntNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 
 import de.eltviller_carneval_verein.karten.repository.JsonMapperFactory;
@@ -47,10 +48,10 @@ class CopyFromTest {
 		booking.setCategory("Kategorie 1");
 		booking.setWheelchairAccessible(true);
 		booking.setPrice(2500);
-		booking.setPaymentStatus(PaymentStatus.CARD);
+		booking.setPayments(List.of(new Payment("zahlung-1", PaymentStatus.CARD, 2000, LocalDate.of(2026, 10, 2)),
+				new Payment("zahlung-2", PaymentStatus.CASH, 500, LocalDate.of(2026, 10, 3))));
 		booking.setCollected(true);
 		booking.setReservationDate(LocalDate.of(2026, 10, 1));
-		booking.setPaymentDate(LocalDate.of(2026, 10, 2));
 		booking.setCollectionDate(LocalDate.of(2026, 10, 3));
 		booking.setLastName("Muster");
 		booking.setFirstName("Max");
@@ -172,6 +173,13 @@ class CopyFromTest {
 		assertEquals(tree(source), tree(target));
 		assertEquals("bkg-fremd", target.getId());
 		assertSame(parent, target.getParent());
+		assertEquals(2, target.getPayments().size());
+
+		// die Zahlungen sind tief kopiert: Änderungen an der Kopie lassen die Quelle unberührt
+		target.getPayments().get(0).getUnknown().put("x-test-neu", IntNode.valueOf(1));
+		target.setPayments(List.of());
+		assertEquals(2, source.getPayments().size());
+		assertTrue(source.getPayments().get(0).getUnknown().isEmpty());
 	}
 
 	@Test

@@ -18,25 +18,23 @@ import com.lowagie.text.Paragraph;
 import com.lowagie.text.pdf.PdfPTable;
 import com.lowagie.text.pdf.PdfWriter;
 
-import de.eltviller_carneval_verein.karten.model.Booking;
 import de.eltviller_carneval_verein.karten.model.CashRegisters;
 import de.eltviller_carneval_verein.karten.model.Event;
-import de.eltviller_carneval_verein.karten.model.PaymentStatus;
 import de.eltviller_carneval_verein.karten.model.Presentation;
 import de.eltviller_carneval_verein.karten.repository.ForeignBatch;
 import de.eltviller_carneval_verein.karten.repository.RepositoryListener;
 import de.eltviller_carneval_verein.karten.repository.StoreEventRepository;
-import de.eltviller_carneval_verein.karten.util.BookingTotals;
 import de.eltviller_carneval_verein.karten.store.UnitKey;
 import de.eltviller_carneval_verein.karten.ui.ContentController;
 import de.eltviller_carneval_verein.karten.ui.EditingUnits;
 import de.eltviller_carneval_verein.karten.ui.EventSaver;
 import de.eltviller_carneval_verein.karten.ui.LiveViews;
 import de.eltviller_carneval_verein.karten.ui.LiveViews.Registration;
-import de.eltviller_carneval_verein.karten.util.MoneyFormat;
 import de.eltviller_carneval_verein.karten.ui.UiColors;
 import de.eltviller_carneval_verein.karten.ui.accounting.CashFigures.Figures;
+import de.eltviller_carneval_verein.karten.ui.accounting.CashFigures.Soll;
 import de.eltviller_carneval_verein.karten.ui.input.SpinnerInput;
+import de.eltviller_carneval_verein.karten.util.MoneyFormat;
 import de.eltviller_carneval_verein.karten.validation.EntityLabels;
 import javafx.fxml.FXML;
 import javafx.scene.control.Button;
@@ -82,15 +80,13 @@ public class CashReconciliationController implements ContentController, Exportab
 	/** Nichts zu zeigen (kein Event, oder eines ohne Vorstellung und ohne sichtbare Kasse). */
 	private static final Figures NO_FIGURES = new Figures(null, null, false, null, null, false);
 
+	/** Ohne etwas zu zeigen: alles 0. */
+	private static final Soll NO_SOLL = CashFigures.soll(List.of());
+
 	// Zuletzt in refresh() berechnete Rohwerte (Cent/Anzahl), damit der Export
 	// dieselben Zahlen nutzt wie die Anzeige, ohne formatierte Label-Strings
 	// zurückparsen zu müssen.
-	private long sollCashCents;
-	private long sollCardCents;
-	private long sollTransferCents;
-	private int countCash;
-	private int countCard;
-	private int countTransfer;
+	private Soll soll = NO_SOLL;
 	// Ist-Betrag, Kommentar, Hinweise und Bearbeitbarkeit am wirksamen Stand der Kassen (KARV-144)
 	private Figures figures = NO_FIGURES;
 
@@ -202,23 +198,7 @@ public class CashReconciliationController implements ContentController, Exportab
 		}
 		List<Presentation> presentations = CashFigures.scope(selectedEvent, selectedPres);
 
-		sollCashCents = 0;
-		sollCardCents = 0;
-		sollTransferCents = 0;
-		countCash = 0;
-		countCard = 0;
-		countTransfer = 0;
-
-		for (Presentation pres : presentations) {
-			// Buchungen ohne Platz sind echte Verkäufe und zählen mit
-			List<Booking> bookings = pres.getBookings() != null ? pres.getBookings() : List.of();
-			sollCashCents += BookingTotals.paidCents(bookings, PaymentStatus.CASH);
-			countCash += BookingTotals.paidCount(bookings, PaymentStatus.CASH);
-			sollCardCents += BookingTotals.paidCents(bookings, PaymentStatus.CARD);
-			countCard += BookingTotals.paidCount(bookings, PaymentStatus.CARD);
-			sollTransferCents += BookingTotals.paidCents(bookings, PaymentStatus.TRANSFER);
-			countTransfer += BookingTotals.paidCount(bookings, PaymentStatus.TRANSFER);
-		}
+		soll = CashFigures.soll(presentations);
 		figures = currentFigures();
 
 		if (selectedPres != null) {
@@ -228,14 +208,7 @@ public class CashReconciliationController implements ContentController, Exportab
 			lblScopeHeader.setText("Soll-Einnahmen nach Zahlungsart – Gesamtbilanz (" + count + " Vorstellung" + (count == 1 ? "" : "en") + ")");
 		}
 
-		lblCountCash.setText(String.valueOf(countCash));
-		lblSollCash.setText(formatCents(sollCashCents));
-		lblCountCard.setText(String.valueOf(countCard));
-		lblSollCard.setText(formatCents(sollCardCents));
-		lblCountTransfer.setText(String.valueOf(countTransfer));
-		lblSollTransfer.setText(formatCents(sollTransferCents));
-		lblCountTotal.setText(String.valueOf(countCash + countCard + countTransfer));
-		lblSollTotal.setText(formatCents(sollCashCents + sollCardCents + sollTransferCents));
+		showSoll();
 
 		updatingFromModel = true;
 		showActualCash(figures.actualCents());
@@ -248,6 +221,18 @@ public class CashReconciliationController implements ContentController, Exportab
 
 		updateEditableControlsState();
 		updateDifference();
+	}
+
+	/** Anzahl und Soll je Zahlungsart und gesamt. */
+	private void showSoll() {
+		lblCountCash.setText(String.valueOf(soll.cashCount()));
+		lblSollCash.setText(formatCents(soll.cashCents()));
+		lblCountCard.setText(String.valueOf(soll.cardCount()));
+		lblSollCard.setText(formatCents(soll.cardCents()));
+		lblCountTransfer.setText(String.valueOf(soll.transferCount()));
+		lblSollTransfer.setText(formatCents(soll.transferCents()));
+		lblCountTotal.setText(String.valueOf(soll.totalCount()));
+		lblSollTotal.setText(formatCents(soll.totalCents()));
 	}
 
 	/**
@@ -273,7 +258,7 @@ public class CashReconciliationController implements ContentController, Exportab
 			lblDifference.setTextFill(UiColors.TEXT_DARK.getFxColor());
 			return;
 		}
-		long diffCents = istCents - sollCashCents;
+		long diffCents = istCents - soll.cashCents();
 
 		lblDifference.setText((diffCents > 0 ? "+" : "") + formatCents(diffCents));
 		lblDifference.setTextFill(diffCents == 0 ? UiColors.STATUS_SUCCESS.getFxColor() : UiColors.STATUS_DANGER.getFxColor());
@@ -281,14 +266,8 @@ public class CashReconciliationController implements ContentController, Exportab
 
 	private void clear() {
 		lblScopeHeader.setText("Soll-Einnahmen nach Zahlungsart");
-		lblCountCash.setText("0");
-		lblSollCash.setText(formatCents(0));
-		lblCountCard.setText("0");
-		lblSollCard.setText(formatCents(0));
-		lblCountTransfer.setText("0");
-		lblSollTransfer.setText(formatCents(0));
-		lblCountTotal.setText("0");
-		lblSollTotal.setText(formatCents(0));
+		soll = NO_SOLL;
+		showSoll();
 
 		figures = NO_FIGURES;
 		updatingFromModel = true;
@@ -296,12 +275,6 @@ public class CashReconciliationController implements ContentController, Exportab
 		txtDifferenceComment.setText("");
 		updatingFromModel = false;
 
-		sollCashCents = 0;
-		sollCardCents = 0;
-		sollTransferCents = 0;
-		countCash = 0;
-		countCard = 0;
-		countTransfer = 0;
 		lblDifference.setText(NO_AMOUNT);
 		lblDifference.setTextFill(UiColors.TEXT_DARK.getFxColor());
 		updateEditableControlsState();
@@ -360,10 +333,10 @@ public class CashReconciliationController implements ContentController, Exportab
 	public void exportCsv(File file) throws IOException {
 		StringBuilder csv = new StringBuilder();
 		csv.append("Zahlungsart;Anzahl;Soll\n");
-		csv.append("Bar;").append(countCash).append(';').append(formatCents(sollCashCents)).append('\n');
-		csv.append("Karte;").append(countCard).append(';').append(formatCents(sollCardCents)).append('\n');
-		csv.append("Überweisung;").append(countTransfer).append(';').append(formatCents(sollTransferCents)).append('\n');
-		csv.append("Gesamt;").append(countCash + countCard + countTransfer).append(';').append(formatCents(sollCashCents + sollCardCents + sollTransferCents)).append('\n');
+		csv.append("Bar;").append(soll.cashCount()).append(';').append(formatCents(soll.cashCents())).append('\n');
+		csv.append("Karte;").append(soll.cardCount()).append(';').append(formatCents(soll.cardCents())).append('\n');
+		csv.append("Überweisung;").append(soll.transferCount()).append(';').append(formatCents(soll.transferCents())).append('\n');
+		csv.append("Gesamt;").append(soll.totalCount()).append(';').append(formatCents(soll.totalCents())).append('\n');
 
 		if (selectedPres != null) {
 			csv.append('\n');
@@ -405,10 +378,10 @@ public class CashReconciliationController implements ContentController, Exportab
 			table.addCell(PdfCellUtils.headerCell("Anzahl", headerFont));
 			table.addCell(PdfCellUtils.headerCell("Soll", headerFont));
 
-			addRow(table, "Bar", String.valueOf(countCash), formatCents(sollCashCents), cellFont);
-			addRow(table, "Karte", String.valueOf(countCard), formatCents(sollCardCents), cellFont);
-			addRow(table, "Überweisung", String.valueOf(countTransfer), formatCents(sollTransferCents), cellFont);
-			addRow(table, "Gesamt", String.valueOf(countCash + countCard + countTransfer), formatCents(sollCashCents + sollCardCents + sollTransferCents), boldCellFont);
+			addRow(table, "Bar", soll.cashCount(), soll.cashCents(), cellFont);
+			addRow(table, "Karte", soll.cardCount(), soll.cardCents(), cellFont);
+			addRow(table, "Überweisung", soll.transferCount(), soll.transferCents(), cellFont);
+			addRow(table, "Gesamt", soll.totalCount(), soll.totalCents(), boldCellFont);
 
 			document.add(table);
 
@@ -441,13 +414,13 @@ public class CashReconciliationController implements ContentController, Exportab
 	/** Die Differenz zum Bar-Soll für CSV und PDF; ohne Ist-Betrag („–") leer. */
 	private String exportedDifference() {
 		Long istCents = figures.actualCents();
-		return istCents == null ? "" : formatCents(istCents - sollCashCents);
+		return istCents == null ? "" : formatCents(istCents - soll.cashCents());
 	}
 
-	private void addRow(PdfPTable table, String label, String count, String soll, Font font) {
+	private void addRow(PdfPTable table, String label, int count, long cents, Font font) {
 		table.addCell(PdfCellUtils.bodyCell(label, font));
-		table.addCell(PdfCellUtils.bodyCell(count, font));
-		table.addCell(PdfCellUtils.bodyCell(soll, font));
+		table.addCell(PdfCellUtils.bodyCell(String.valueOf(count), font));
+		table.addCell(PdfCellUtils.bodyCell(formatCents(cents), font));
 	}
 
 	@Override

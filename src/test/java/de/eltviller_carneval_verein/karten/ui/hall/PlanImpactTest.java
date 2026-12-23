@@ -21,6 +21,7 @@ import de.eltviller_carneval_verein.karten.model.Seat;
 import de.eltviller_carneval_verein.karten.model.SeatingPlan;
 import de.eltviller_carneval_verein.karten.model.Table;
 import de.eltviller_carneval_verein.karten.model.TableRow;
+import de.eltviller_carneval_verein.karten.model.TestPayments;
 
 class PlanImpactTest {
 
@@ -126,9 +127,9 @@ class PlanImpactTest {
 		Presentation first = presentation(event, "Prunksitzung", plan.getId());
 		booked(first, seat1);
 		empty(first, seat2);
-		first.addBooking().setPaymentStatus(PaymentStatus.CASH); // Daten, aber auf keinem der Sitze
+		TestPayments.pay(first.addBooking(), PaymentStatus.CASH); // Daten, aber auf keinem der Sitze
 		Booking paid = empty(first, seat3);
-		paid.setPaymentStatus(PaymentStatus.CARD);
+		TestPayments.pay(paid, PaymentStatus.CARD);
 		presentation(event, "Kindersitzung", plan.getId()); // nutzt die Bestuhlung, aber ohne betroffene Buchung
 		Event later = event("Kampagne 2028");
 		Presentation second = presentation(later, "Fremdensitzung", plan.getId());

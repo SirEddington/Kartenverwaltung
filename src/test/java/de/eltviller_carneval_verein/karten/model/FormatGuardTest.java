@@ -46,7 +46,7 @@ public class FormatGuardTest {
 
 	/** Die gespeicherten Klassen, die der Lauf ab {@link Hall} und {@link Event} finden muss. */
 	private static final Set<Class<?>> STORED = Set.of(Hall.class, HallObject.class, SeatingPlan.class, TableRow.class, Table.class, Seat.class,
-			Event.class, Presentation.class, Booking.class, CashRegister.class);
+			Event.class, Presentation.class, Booking.class, CashRegister.class, Payment.class);
 
 	/** Je gespeichertem Enum die Werte seit 1.0. Neue Werte dürfen dazukommen (und kommen dann hierher), keiner darf fehlen. */
 	private static final Map<Class<?>, List<String>> VALUES_SINCE_1_0 = Map.of(
@@ -232,7 +232,7 @@ public class FormatGuardTest {
 
 	@Test
 	void rulesIdMatchesTheStrictEnum() {
-		assertEquals("gate-1;payment=CARD,CASH,NONE,TRANSFER;requires=cashRegisters", ContentRules.GATE.rulesId(), RULES);
+		assertEquals("gate-2;payment=CARD,CASH,NONE,TRANSFER;requires=cashRegisters,payments", ContentRules.GATE.rulesId(), RULES);
 	}
 
 	private static Set<String> names(Set<Class<?>> types) {

@@ -39,7 +39,10 @@ class SyncServiceGateTest {
 
 	/** Eine Buchung des fremden Rechners mit einem Zahlungsstatus, den die Regeln dieser Fassung nicht kennen. */
 	private static Version voucherBooking() {
-		ObjectNode payload = MAPPER.createObjectNode().put("paymentStatus", "x-test-voucher");
+		return foreignBooking(MAPPER.createObjectNode().put("paymentStatus", "x-test-voucher"));
+	}
+
+	private static Version foreignBooking(ObjectNode payload) {
 		return new Version(StoreCodec.FORMAT, VersionId.create(START.toEpochMilli() - 1000, OTHER, 0), List.of(), OTHER,
 				"Kasse", null, START, "fremd", false, payload);
 	}
@@ -94,6 +97,27 @@ class SyncServiceGateTest {
 		TestSyncServices.tick(control);
 		assertEquals(Status.OK, control.unitState(BOOKING).status());
 		assertFalse(control.unitState(BOOKING).contentLocked());
+	}
+
+	/** Eine Liste {@code payments} in falscher Bauform sperrt die Buchung (KARV-199), unter der Kennung {@code gate-2}. */
+	@Test
+	void malformedPaymentsLockTheBooking() throws IOException {
+		assertEquals("gate-2;payment=CARD,CASH,NONE,TRANSFER;requires=cashRegisters,payments", ContentRules.GATE.rulesId());
+		Path appData = dir.resolve("a");
+		ObjectNode payload = MAPPER.createObjectNode();
+		payload.putArray("payments").addObject().put("id", "z1").put("method", "NONE");
+		Version foreign = foreignBooking(payload);
+		VersionStore plain = new VersionStore(appData.resolve("data"), new NioFileLayer());
+		byte[] bytes = StoreCodec.write(foreign);
+		assertTrue(plain.writeVersion(BOOKING, foreign.id(), bytes));
+		assertTrue(plain.createClaim(BOOKING, foreign.claimName(),
+				StoreCodec.write(new Claim(foreign.id(), StoreCodec.sha256(bytes), OTHER, START))));
+
+		SyncService gated = TestSyncServices.unstarted(appData, "a", new NioFileLayer(), p -> true, CLOCK);
+		assertTrue(gated.startup(""));
+
+		assertEquals(Status.LOCKED_FORMAT, gated.unitState(BOOKING).status());
+		assertTrue(gated.unitState(BOOKING).contentLocked());
 	}
 
 	@Test

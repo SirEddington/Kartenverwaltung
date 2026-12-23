@@ -16,6 +16,11 @@ public final class MoneyFormat {
 		return String.format(Locale.GERMANY, "%,.2f €", cents / 100.0);
 	}
 
+	/** Der Betrag in Euro ohne Währung und Tausenderpunkte ("1234,50"), für Eingabefelder und dichte Aufzählungen. */
+	public static String formatAmount(long cents) {
+		return String.format(Locale.GERMANY, "%.2f", cents / 100.0);
+	}
+
 	/**
 	 * Euro in Cent, gerundet und auf den int-Bereich begrenzt, damit auch ein riesiger Betrag als zu hoch (SEA-003,
 	 * PRS-008) bzw. negativ gemeldet wird, statt überzulaufen.
@@ -27,10 +32,5 @@ public final class MoneyFormat {
 	/** Wie {@link #toCents(double)}; keine Eingabe ({@code null}, etwa eine geleerte Tabellenzelle) ergibt 0. */
 	public static int toCentsOrZero(Double euros) {
 		return euros == null ? 0 : toCents(euros);
-	}
-
-	/** Cent als Euro für eine Tabellenzelle; {@code null} bleibt {@code null} (leere Zelle). */
-	public static Double toEuros(Integer cents) {
-		return cents == null ? null : cents / 100.0;
 	}
 }

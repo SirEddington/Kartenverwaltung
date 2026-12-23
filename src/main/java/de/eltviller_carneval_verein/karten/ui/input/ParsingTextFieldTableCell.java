@@ -57,12 +57,12 @@ public class ParsingTextFieldTableCell<S, T> extends TextFieldTableCell<S, T> im
 	 */
 	public ParsingTextFieldTableCell(StringConverter<T> converter, InputIssue issueOnFailure, String fieldName, Function<S, String> rowLabel,
 			Supplier<T> fallbackIfEmpty) {
-		this(converter, issueOnFailure, fieldName, rowLabel, fallbackIfEmpty, null);
+		this(converter, issueOnFailure, fieldName, rowLabel, fallbackIfEmpty, null, null);
 	}
 
 	private ParsingTextFieldTableCell(StringConverter<T> converter, InputIssue issueOnFailure, String fieldName, Function<S, String> rowLabel,
-			Supplier<T> fallbackIfEmpty, Predicate<S> editableRow) {
-		this.editing = new Editing(converter, issueOnFailure, fieldName, rowLabel, fallbackIfEmpty, editableRow);
+			Supplier<T> fallbackIfEmpty, Predicate<S> editableRow, Function<T, InputIssue> rejection) {
+		this.editing = new Editing(converter, issueOnFailure, fieldName, rowLabel, fallbackIfEmpty, editableRow, rejection);
 		setConverter(editing.converter());
 	}
 
@@ -74,12 +74,22 @@ public class ParsingTextFieldTableCell<S, T> extends TextFieldTableCell<S, T> im
 
 	/**
 	 * Wie {@link #forTableColumn(StringConverter, InputIssue, String, Function)}, aber nur Zeilen, die {@code editableRow}
-	 * erfüllen, lassen sich bearbeiten (etwa der gezahlte Betrag nur bei bezahlten Buchungen); {@code null}: alle. Gefragt
+	 * erfüllen, lassen sich bearbeiten (etwa der gezahlte Betrag nur bei genau einer Zahlung); {@code null}: alle. Gefragt
 	 * wird erst, wenn das Bearbeiten beginnen soll ({@link #canEdit()}).
 	 */
 	public static <S, T> Callback<TableColumn<S, T>, TableCell<S, T>> forTableColumn(StringConverter<T> converter, InputIssue issueOnFailure,
 			String fieldName, Function<S, String> rowLabel, Predicate<S> editableRow) {
-		return column -> new ParsingTextFieldTableCell<>(converter, issueOnFailure, fieldName, rowLabel, null, editableRow);
+		return forTableColumn(converter, issueOnFailure, fieldName, rowLabel, editableRow, null);
+	}
+
+	/**
+	 * Wie {@link #forTableColumn(StringConverter, InputIssue, String, Function, Predicate)}; {@code rejection} nennt zu einem
+	 * lesbaren, aber hier nicht erlaubten Wert die Fehlerart (sonst {@code null}). Er wird behandelt wie ein unlesbarer Text
+	 * ({@link ParsingConverter}).
+	 */
+	public static <S, T> Callback<TableColumn<S, T>, TableCell<S, T>> forTableColumn(StringConverter<T> converter, InputIssue issueOnFailure,
+			String fieldName, Function<S, String> rowLabel, Predicate<S> editableRow, Function<T, InputIssue> rejection) {
+		return column -> new ParsingTextFieldTableCell<>(converter, issueOnFailure, fieldName, rowLabel, null, editableRow, rejection);
 	}
 
 	/** Ob die Zeile der Zelle sich bearbeiten lässt (ohne Zeilenbedingung immer); Tabelle und Spalte prüft JavaFX selbst. */
@@ -94,7 +104,14 @@ public class ParsingTextFieldTableCell<S, T> extends TextFieldTableCell<S, T> im
 	 */
 	public static <S> Callback<TableColumn<S, LocalDate>, TableCell<S, LocalDate>> forDateColumn(String fieldName, Function<S, String> rowLabel,
 			Supplier<LocalDate> today) {
-		return column -> new ParsingTextFieldTableCell<>(InputConverters.date(), InputIssue.NOT_A_DATE, fieldName, rowLabel, today);
+		return forDateColumn(fieldName, rowLabel, today, null);
+	}
+
+	/** Wie {@link #forDateColumn(String, Function, Supplier)}, nur Zeilen, die {@code editableRow} erfüllen, lassen sich bearbeiten. */
+	public static <S> Callback<TableColumn<S, LocalDate>, TableCell<S, LocalDate>> forDateColumn(String fieldName, Function<S, String> rowLabel,
+			Supplier<LocalDate> today, Predicate<S> editableRow) {
+		return column -> new ParsingTextFieldTableCell<>(InputConverters.date(), InputIssue.NOT_A_DATE, fieldName, rowLabel, today, editableRow,
+				null);
 	}
 
 	/** Spaltenfabrik für Textspalten ohne Format (Namen, Beschreibungen, Kommentare): Es gibt nichts Unlesbares. */
@@ -122,8 +139,8 @@ public class ParsingTextFieldTableCell<S, T> extends TextFieldTableCell<S, T> im
 	private final class Editing extends ParsingEditing<S, T> {
 
 		Editing(StringConverter<T> converter, InputIssue issueOnFailure, String fieldName, Function<S, String> rowLabel,
-				Supplier<T> fallbackIfEmpty, Predicate<S> editableRow) {
-			super(converter, issueOnFailure, fieldName, rowLabel, fallbackIfEmpty, editableRow);
+				Supplier<T> fallbackIfEmpty, Predicate<S> editableRow, Function<T, InputIssue> rejection) {
+			super(converter, issueOnFailure, fieldName, rowLabel, fallbackIfEmpty, editableRow, rejection);
 		}
 
 		@Override

@@ -9,7 +9,7 @@ import java.util.function.BooleanSupplier;
 import java.util.function.Predicate;
 
 import de.eltviller_carneval_verein.karten.model.Booking;
-import de.eltviller_carneval_verein.karten.model.PaymentStatus;
+import de.eltviller_carneval_verein.karten.model.Payment;
 import javafx.application.Platform;
 
 /**
@@ -30,13 +30,13 @@ final class TicketEdits {
 	 * roh wie gespeichert. Ein Vergleich vorher/nachher sagt, ob sich ein Wert tatsächlich geändert hat (Spec Abschnitt
 	 * 11).
 	 */
-	record Values(String lastName, String firstName, String eMail, String comment, PaymentStatus paymentStatus, Integer paidAmount,
-			Integer price, boolean collected, LocalDate reservationDate, LocalDate paymentDate, LocalDate collectionDate) {
+	record Values(String lastName, String firstName, String eMail, String comment, List<Payment> payments, Integer price,
+			boolean collected, LocalDate reservationDate, LocalDate collectionDate) {
 
 		static Values of(Booking booking) {
 			return new Values(booking.getLastName(), booking.getFirstName(), booking.getEMail(), booking.getComment(),
-					booking.getPaymentStatus(), booking.getPaidAmount(), booking.getPrice(), booking.isCollected(),
-					booking.getReservationDate(), booking.getPaymentDate(), booking.getCollectionDate());
+					booking.getPayments(), booking.getPrice(), booking.isCollected(), booking.getReservationDate(),
+					booking.getCollectionDate());
 		}
 	}
 
